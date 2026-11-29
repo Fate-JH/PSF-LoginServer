@@ -3,8 +3,10 @@ package net.psforever.objects.serverobject.terminals.tabs
 
 import akka.actor.ActorRef
 import net.psforever.objects.Player
+import net.psforever.objects.definition.ExoSuitDefinition
 import net.psforever.objects.inventory.InventoryItem
 import net.psforever.objects.loadouts.InfantryLoadout
+import net.psforever.objects.serverobject.flag.base.FlagCategory
 import net.psforever.objects.serverobject.terminals.EquipmentTerminalDefinition.BuildSimplifiedPattern
 import net.psforever.objects.serverobject.terminals.Terminal
 import net.psforever.packet.game.packets.ItemTransactionMessage
@@ -30,8 +32,17 @@ final case class InfantryLoadoutPage() extends LoadoutTab {
   override def Buy(player: Player, msg: ItemTransactionMessage): Terminal.Exchange = {
     player.avatar.loadouts.suit(msg.unk1) match {
       case Some(loadout: InfantryLoadout)
+        if ExoSuitDefinition.Select(loadout.exosuit, player.Faction).CanNotSpecialCarry && player.Carrying.nonEmpty =>
+        player.Carrying.map {
+          case FlagCategory.MonolithUnit =>
+            //@FavoriteErrorArmorHasMonolithUnit is missing its flavor message
+            Terminal.NoDeal("You cannot use this favorite while carrying a Monolith Unit.")
+          case flag =>
+            Terminal.NoDeal(s"@FavoriteErrorArmorHas${flag.value}")
+        }.get
+      case Some(loadout: InfantryLoadout)
         if !Exclude.exists(_.checkRule(player, msg, loadout.exosuit)) &&
-           !Exclude.exists(_.checkRule(player, msg, (loadout.exosuit, loadout.subtype))) =>
+          !Exclude.exists(_.checkRule(player, msg, (loadout.exosuit, loadout.subtype))) =>
         val holsters = loadout.visible_slots
           .map(entry => {
             InventoryItem(BuildSimplifiedPattern(entry.item), entry.index)

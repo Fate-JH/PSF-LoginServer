@@ -135,7 +135,8 @@ class TerminalControl(term: Terminal)
 object TerminalControl {
   def Dispatch(sender: ActorRef, terminal: Terminal, msg: Terminal.TerminalMessage): Unit = {
     msg.response match {
-      case Terminal.NoDeal() => sender ! msg
+      case Terminal.NoDeal(_) =>
+        sender ! msg
       case _ =>
         terminal.Definition.Dispatch(sender, terminal, msg)
     }

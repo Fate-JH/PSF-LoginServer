@@ -8,7 +8,8 @@ import net.psforever.login.WorldSession.{BuyNewEquipmentPutInInventory, SellEqui
 import net.psforever.objects.{Player, Vehicle}
 import net.psforever.objects.guid.TaskWorkflow
 import net.psforever.objects.serverobject.terminals.{OrderTerminalDefinition, Terminal}
-import net.psforever.packet.game.packets.{FavoritesRequest, ItemTransactionMessage, ItemTransactionResultMessage, ProximityTerminalUseMessage}
+import net.psforever.packet.game.packets.{ChatMsg, FavoritesRequest, ItemTransactionMessage, ItemTransactionResultMessage, ProximityTerminalUseMessage}
+import net.psforever.types.ChatMessageType
 
 object TerminalHandlerLogic {
   def apply(ops: SessionTerminalHandlers): TerminalHandlerLogic = {
@@ -94,10 +95,11 @@ class TerminalHandlerLogic(val ops: SessionTerminalHandlers, implicit val contex
         ops.buyVehicle(msg.terminal_guid, msg.transaction_type, vehicle, weapons, trunk)
         ops.lastTerminalOrderFulfillment = true
 
-      case Terminal.NoDeal() if msg != null =>
+      case Terminal.NoDeal(noDealReason) if msg != null =>
         val transaction = msg.transaction_type
         log.warn(s"NoDeal: ${tplayer.Name} made a request but the terminal rejected the ${transaction.toString} order")
         sendResponse(ItemTransactionResultMessage(msg.terminal_guid, transaction, success = false))
+        noDealReason.foreach(str => sendResponse(ChatMsg(ChatMessageType.UNK_227, str)))
         ops.lastTerminalOrderFulfillment = true
 
       case _ =>

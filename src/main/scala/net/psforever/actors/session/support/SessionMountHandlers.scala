@@ -3,17 +3,19 @@ package net.psforever.actors.session.support
 
 import akka.actor.{ActorContext, typed}
 import net.psforever.objects.serverobject.affinity.FactionAffinity
+import net.psforever.objects.serverobject.flag.base.FlagCategory
 import net.psforever.objects.serverobject.interior.Sidedness.OutsideOf
+import net.psforever.objects.serverobject.structures.WarpGate
 import net.psforever.objects.{PlanetSideGameObject, Tool, Vehicle}
 import net.psforever.objects.vehicles.MountableWeapons
 import net.psforever.objects.vehicles.control.CargoBehavior
 import net.psforever.objects.vital.InGameHistory
-import net.psforever.packet.game.packets.{DismountVehicleCargoMsg, GenericObjectActionMessage, InventoryStateMessage, MountVehicleCargoMsg, MountVehicleMsg, ObjectAttachMessage, ObjectDetachMessage, PlanetsideAttributeMessage}
+import net.psforever.packet.game.packets.{ChatMsg, DismountVehicleCargoMsg, GenericObjectActionMessage, InventoryStateMessage, MountVehicleCargoMsg, MountVehicleMsg, ObjectAttachMessage, ObjectDetachMessage, PlanetsideAttributeMessage}
 import net.psforever.services.base.CachedEnvelope
 import net.psforever.services.base.envelope.MessageEnvelope
 import net.psforever.services.base.message.SendResponse
 import net.psforever.services.vehicle.VehicleAction
-import net.psforever.types.{BailType, PlanetSideGUID, Vector3}
+import net.psforever.types.{BailType, ChatMessageType, PlanetSideGUID, Vector3}
 //
 import net.psforever.actors.session.AvatarActor
 import net.psforever.objects.Player
@@ -273,6 +275,23 @@ class SessionMountHandlers(
           sendResponse(InventoryStateMessage(magazine.GUID, weapon.GUID, magazine.Capacity.toLong))
         })
       case _ => () //no weapons to update
+    }
+  }
+}
+
+object SessionMountHandlers {
+  /**
+   * Additional, common resolution messages for unique issues involving being unable to mount vehicles.
+   * No guarantee that this condition ever fires.
+   * @param vehicle specific type of mountable entity
+   * @param session current session
+   */
+  def ResolutionForCanNotMountVehicle(vehicle: Vehicle, session: SessionData): Unit = {
+    if (session.player.Carrying.contains(FlagCategory.CaptureFlag) && vehicle.Zone.blockMap.sector(vehicle).buildingList.exists {
+      case wg: WarpGate => Vector3.DistanceSquared(vehicle.Position, wg.Position) < math.pow(wg.Definition.SOIRadius, 2)
+      case _ => false
+    }) {
+      session.sendResponse(ChatMsg(ChatMessageType.UNK_224, "@VehicleMount_CaptureFlagWithVehicleInWarpgate"))
     }
   }
 }

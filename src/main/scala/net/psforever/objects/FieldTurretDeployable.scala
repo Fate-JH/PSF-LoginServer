@@ -3,7 +3,7 @@ package net.psforever.objects
 
 import akka.actor.{ActorContext, Props}
 import net.psforever.objects.ce.{Deployable, DeployedItem}
-import net.psforever.objects.definition.WithShields
+import net.psforever.objects.definition.{ObjectDefinition, WithShields}
 import net.psforever.objects.serverobject.affinity.FactionAffinity
 import net.psforever.objects.serverobject.hackable.GenericHackables
 import net.psforever.objects.serverobject.mount.{Mountable, MountableBehavior}
@@ -70,7 +70,18 @@ class FieldTurretControl(turret: TurretDeployable)
                                     obj: PlanetSideServerObject with Mountable,
                                     seatNumber: Int,
                                     player: Player
-                                  ): Boolean = MountableTurret.MountTest(TurretObject, player)
+                                  ): MountableBehavior.MountingReason = {
+    player.Carrying match {
+      case Some(flag) =>
+        MountableBehavior.UnmountableDueTo(s"@VehicleMount_CannotMountDueTo${flag.value}^${obj.Definition.asInstanceOf[ObjectDefinition].Name}")
+      case None =>
+        if (MountableTurret.MountTest(TurretObject, player)) {
+          MountableBehavior.CanMount
+        } else {
+          MountableBehavior.GenerallyUnmountable
+        }
+    }
+  }
 
   override def mountActionResponse(user: Player, @unused mountPoint: Int, seatNumber: Int): Unit = {
     super.mountActionResponse(user, mountPoint, seatNumber)

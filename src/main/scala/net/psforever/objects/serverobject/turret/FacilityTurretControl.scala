@@ -5,7 +5,7 @@ import net.psforever.objects.{GlobalDefinitions, Player, Tool}
 import net.psforever.objects.equipment.Ammo
 import net.psforever.objects.serverobject.{CommonMessages, PlanetSideServerObject}
 import net.psforever.objects.serverobject.damage.Damageable
-import net.psforever.objects.serverobject.mount.Mountable
+import net.psforever.objects.serverobject.mount.{Mountable, MountableBehavior}
 import net.psforever.objects.serverobject.repair.AmenityAutoRepair
 import net.psforever.objects.serverobject.structures.{Building, PoweredAmenityControl}
 import net.psforever.objects.serverobject.terminals.capture.{CaptureTerminal, CaptureTerminalAwareBehavior}
@@ -98,8 +98,12 @@ class FacilityTurretControl(turret: FacilityTurret)
   override protected def mountTest(
                                     obj: PlanetSideServerObject with Mountable,
                                     seatNumber: Int,
-                                    player: Player): Boolean = {
-    super.mountTest(obj, seatNumber, player) && !TurretObject.isUpgrading
+                                    player: Player): MountableBehavior.MountingReason = {
+    if (TurretObject.isUpgrading) {
+      MountableBehavior.GenerallyUnmountable
+    } else {
+      super.mountTest(obj, seatNumber, player)
+    }
   }
 
   override protected def tryMount(obj: PlanetSideServerObject with Mountable, seatNumber: Int, player: Player): Boolean = {

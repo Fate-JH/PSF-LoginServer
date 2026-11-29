@@ -70,6 +70,7 @@ object GlobalDefinitionsExoSuit {
     Infiltration.Holster(4, EquipmentSize.Melee)
 
     def CommonMaxConfig(max: SpecialExoSuitDefinition): Unit = {
+      max.CanNotSpecialCarry = true
       max.Permissions = List(Certification.AIMAX, Certification.AVMAX, Certification.AAMAX, Certification.UniMAX)
       max.MaxArmor = 650
       max.InventoryScale = InventoryTile.Tile1612

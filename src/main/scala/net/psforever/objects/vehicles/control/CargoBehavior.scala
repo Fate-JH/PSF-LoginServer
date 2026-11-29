@@ -3,7 +3,11 @@ package net.psforever.objects.vehicles.control
 
 import akka.actor.Actor
 import net.psforever.objects._
-import net.psforever.types.PlanetSideGUID
+import net.psforever.objects.serverobject.flag.base.FlagCategory
+import net.psforever.packet.game.packets.ChatMsg
+import net.psforever.services.base.envelope.MessageEnvelope
+import net.psforever.services.base.message.SendResponse
+import net.psforever.types.{ChatMessageType, PlanetSideGUID}
 
 trait CargoBehavior {
   _: Actor =>
@@ -46,17 +50,28 @@ trait CargoBehavior {
 
   def startCargoMounting(carrier_guid: PlanetSideGUID, mountPoint: Int): Unit = {
     val obj = CargoObject
-    obj.Zone.GUID(carrier_guid) match {
-      case Some(carrier: Vehicle)
-        if isMounting.isEmpty && isDismounting.isEmpty && (carrier.CargoHolds.get(mountPoint) match {
-          case Some(hold) => !hold.isOccupied
-          case _ => false
-        }) =>
-        isMounting = Some(carrier_guid)
-        carrier.Actor ! CarrierBehavior.CheckCargoMounting(obj.GUID, mountPoint, 0)
-      case _ => ;
+    CargoBehavior
+      .TestCargoVehicleOccupantsForSpecialCarry(obj)
+      .map { flag =>
         isMounting = None
-    }
+        org.log4s.getLogger(obj.Actor.toString())
+          .warn(s"HandleCheckCargoMounting: passenger carrying a ${flag.value}; do not start cargo mounting process")
+        false
+      }
+      .getOrElse {
+        //start mounting process
+        obj.Zone.GUID(carrier_guid) match {
+          case Some(carrier: Vehicle)
+            if isMounting.isEmpty && isDismounting.isEmpty && (carrier.CargoHolds.get(mountPoint) match {
+              case Some(hold) => !hold.isOccupied
+              case _ => false
+            }) =>
+            isMounting = Some(carrier_guid)
+            carrier.Actor ! CarrierBehavior.CheckCargoMounting(obj.GUID, mountPoint, 0)
+          case _ =>
+            isMounting = None
+        }
+      }
   }
 
   def startCargoDismounting(bailed: Boolean): Unit = {
@@ -101,4 +116,18 @@ object CargoBehavior {
   final case class StartCargoDismounting(bailed: Boolean)
   final case class EndCargoMounting(carrier_guid: PlanetSideGUID)
   final case class EndCargoDismounting(carrier_guid: PlanetSideGUID)
+
+  def TestCargoVehicleOccupantsForSpecialCarry(cargoVehicle: Vehicle): Option[FlagCategory] = {
+    //no vehicle occupants may carry a special flag
+    cargoVehicle.Seats.values
+      .flatMap(_.occupants)
+      .flatMap(_.Carrying)
+      .collectFirst { flag =>
+        cargoVehicle.Zone.VehicleEvents ! MessageEnvelope(
+          cargoVehicle.Actor.toString(),
+          SendResponse(ChatMsg(ChatMessageType.UNK_227, s"@VehicleCargoMount_CannotMountDueTo${flag.value}^${cargoVehicle.Definition.Name}"))
+        )
+        flag
+      }
+  }
 }

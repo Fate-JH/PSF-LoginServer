@@ -12,6 +12,20 @@ import net.psforever.types.BailType
 import scala.annotation.unused
 import scala.collection.mutable
 
+object MountableBehavior {
+  trait MountingReason {
+    def Reason: String
+  }
+
+  case object CanMount extends MountingReason { def Reason: String = "" }
+
+  trait CanNotMountReason extends MountingReason
+
+  case object GenerallyUnmountable extends CanNotMountReason { def Reason: String = "" }
+
+  case class UnmountableDueTo(Reason: String) extends CanNotMountReason
+}
+
 trait MountableBehavior {
   _ : Actor =>
   def MountableObject: PlanetSideServerObject with Mountable
@@ -42,12 +56,17 @@ trait MountableBehavior {
   val mountBehavior: Receive = {
     case Mountable.TryMount(user, mount_point) =>
       val obj = MountableObject
-      obj.GetSeatFromMountPoint(mount_point) match {
-        case Some(seatNum) if mountTest(obj, seatNum, user) && tryMount(obj, seatNum, user) =>
+      val seatNumberOpt = obj.GetSeatFromMountPoint(mount_point)
+      lazy val seatNumber = seatNumberOpt.get
+      val mountTestResult = seatNumberOpt.map(mountTest(obj, _, user))
+      mountTestResult match {
+        case Some(MountableBehavior.CanMount) if tryMount(obj, seatNumber, user) =>
           user.VehicleSeated = obj.GUID
           usedMountPoint.put(user.Name, mount_point)
-          mountActionResponse(user, mount_point, seatNum)
-          sender() ! Mountable.MountMessages(user, Mountable.CanMount(obj, seatNum, mount_point))
+          mountActionResponse(user, mount_point, seatNumber)
+          sender() ! Mountable.MountMessages(user, Mountable.CanMount(obj, seatNumber, mount_point))
+        case Some(result: MountableBehavior.UnmountableDueTo) =>
+          sender() ! Mountable.MountMessages(user, Mountable.CanNotMount(obj, mount_point, result.Reason))
         case _ =>
           sender() ! Mountable.MountMessages(user, Mountable.CanNotMount(obj, mount_point))
       }
@@ -61,13 +80,19 @@ trait MountableBehavior {
                            obj: PlanetSideServerObject with Mountable,
                            seatNumber: Int,
                            player: Player
-                         ): Boolean = {
+                         ): MountableBehavior.MountingReason = {
+    if (
     (player.Faction == obj.Faction ||
      (obj match {
        case o : Hackable => o.HackedBy.isDefined
        case _ => false
      })) &&
     !obj.Destroyed
+    ) {
+      MountableBehavior.CanMount
+    } else {
+      MountableBehavior.GenerallyUnmountable
+    }
   }
 
   protected def tryMount(

@@ -8,7 +8,6 @@ import net.psforever.objects.{GlobalDefinitions, PlanetSideGameObject, Player, V
 import net.psforever.objects.definition.{BasicDefinition, ObjectDefinition}
 import net.psforever.objects.serverobject.affinity.FactionAffinity
 import net.psforever.objects.serverobject.environment.interaction.ResetAllEnvironmentInteractions
-import net.psforever.objects.serverobject.flag.base.FlagCategory
 import net.psforever.objects.serverobject.mount.Mountable
 import net.psforever.objects.serverobject.structures.WarpGate
 import net.psforever.objects.serverobject.terminals.implant.ImplantTerminalMech
@@ -302,24 +301,14 @@ class MountHandlerLogic(val ops: SessionMountHandlers, implicit val context: Act
       case Mountable.CanDismount(obj: Mountable, _, _) =>
         log.warn(s"DismountVehicleMsg: $obj is some dismountable object but nothing will happen for ${player.Name}")
 
-      case Mountable.CanNotMount(obj: Vehicle, seatNumber) =>
+      case Mountable.CanNotMount(obj: Vehicle, seatNumber, canNotMountReason) =>
         log.warn(s"MountVehicleMsg: ${tplayer.Name} attempted to mount $obj's seat $seatNumber, but was not allowed")
-        obj.GetSeatFromMountPoint(seatNumber).collect {
-          case seatNum if obj.SeatPermissionGroup(seatNum).contains(AccessPermissionGroup.Driver) =>
-            sendResponse(
-              ChatMsg(ChatMessageType.CMT_OPEN, wideContents=false, recipient="", "You are not the driver of this vehicle.", note=None)
-            )
-        }
-        if (obj.Zone.blockMap.sector(obj).buildingList.exists {
-          case wg: WarpGate =>
-            Vector3.DistanceSquared(obj.Position, wg.Position) < math.pow(wg.Definition.SOIRadius, 2)
-          case _ => false
-          } && tplayer.Carrying.contains(FlagCategory.CaptureFlag)) {
-          sendResponse(ChatMsg(ChatMessageType.UNK_224, "@VehicleMount_CaptureFlagWithVehicleInWarpgate"))
-        }
+        canNotMountReason.foreach(str => sendResponse(ChatMsg(ChatMessageType.UNK_227, str)))
+        SessionMountHandlers.ResolutionForCanNotMountVehicle(obj, sessionLogic)
 
-      case Mountable.CanNotMount(obj: Mountable, seatNumber) =>
+      case Mountable.CanNotMount(obj: Mountable, seatNumber, canNotMountReason) =>
         log.warn(s"MountVehicleMsg: ${tplayer.Name} attempted to mount $obj's seat $seatNumber, but was not allowed")
+        canNotMountReason.foreach(str => sendResponse(ChatMsg(ChatMessageType.UNK_227, str)))
 
       case Mountable.CanNotDismount(obj: Vehicle, _, BailType.Normal)
         if obj.DeploymentState == DriveState.AutoPilot =>

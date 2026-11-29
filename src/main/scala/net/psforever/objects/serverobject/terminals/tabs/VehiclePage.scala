@@ -23,6 +23,9 @@ import net.psforever.objects.loadouts.{Loadout => Contents} //distinguish from T
 final case class VehiclePage(stock: Map[String, () => Vehicle], trunk: Map[String, Contents]) extends ScrutinizedTab {
   override def Buy(player: Player, msg: ItemTransactionMessage): Terminal.Exchange = {
     stock.get(msg.item_name) match {
+      case Some(_) if player.Carrying.nonEmpty =>
+        //see also "@VehiclePurchaseTerminalCannotUseDueToVanuModule"
+        player.Carrying.map(str => Terminal.NoDeal(s"@TerminalErrorHas${str.value}")).get
       case Some(vehicle) =>
         val createdVehicle = vehicle()
         if(!Exclude.exists(_.checkRule(player, msg, createdVehicle))) {

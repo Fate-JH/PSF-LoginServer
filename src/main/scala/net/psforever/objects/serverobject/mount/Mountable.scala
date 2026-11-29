@@ -143,11 +143,31 @@ object Mountable {
 
   /**
     * Message sent in response to the player failing to access a `Mountable` object.
-    * The player would have been be seated at the given index.
+    * No action will result from interacting with this mountable entity.
     * @param obj the `Mountable` object
     * @param mount_point the mount index
+    * @param canNotMountReason potential error message to post to event chat (`UNK_227`)
     */
-  final case class CanNotMount(obj: Mountable, mount_point: Int) extends Exchange
+  final case class CanNotMount(obj: Mountable, mount_point: Int, canNotMountReason: Option[String]) extends Exchange
+
+  object CanNotMount {
+    /**
+     * Overloaded constructor for a `CanNotMount` resolution with no custom message.
+     * No action will result from interacting with this mountable entity.
+     * @param obj the `Mountable` object
+     * @param mount_point the mount index
+     */
+    def apply(obj: Mountable, mount_point: Int): CanNotMount = CanNotMount(obj, mount_point, None)
+
+    /**
+     * Overloaded constructor for a `CanNotMount` resolution with an error message.
+     * No action will result from interacting with this mountable entity.
+     * @param obj the `Mountable` object
+     * @param mount_point the mount index
+     * @param reason error message to post to event chat
+     */
+    def apply(obj: Mountable, mount_point: Int, reason: String): CanNotMount = CanNotMount(obj, mount_point, Some(reason))
+  }
 
   /**
     * Message sent in response to the player succeeding to disembark a `Mountable` object.
