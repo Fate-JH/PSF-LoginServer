@@ -16,7 +16,6 @@ import net.psforever.packet.game.packets.{ChatMsg, ChildObjectStateMessage, Dead
 import net.psforever.packet.game.objectcreate.ObjectCreateMessageParent
 import net.psforever.services.Service
 import net.psforever.services.base.envelope.GenericResponseEnvelope
-import net.psforever.services.local.support.CaptureFlagManager
 import net.psforever.services.vehicle.{VehicleAction, VehicleStamp}
 import net.psforever.types.{BailType, ChatMessageType, PlanetSideGUID, Vector3}
 

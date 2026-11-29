@@ -194,70 +194,79 @@ object CarrierBehavior {
                                         mountPoint: Int,
                                         iteration: Int
                                       ): Boolean = {
-    val zone     = carrier.Zone
-    val distance = Vector3.DistanceSquared(cargo.Position, carrier.Position)
-    carrier.CargoHold(mountPoint) match {
-      case Some(hold) if !hold.isOccupied && hold.canBeOccupiedBy(cargo) =>
-        log.debug(
-          s"HandleCheckCargoMounting: mount distance between $cargoGUID and $carrierGUID - actual=$distance, target=64"
-        )
-        if (distance <= 64) {
-          //cargo vehicle is close enough to assume to be physically within the carrier's hold; mount it
-          log.debug(s"HandleCheckCargoMounting: mounting cargo vehicle in carrier at distance of $distance")
-          CargoMountAction(carrier, cargo, hold, carrierGUID)
-          cargo.Velocity = None
-          zone.VehicleEvents ! MessageEnvelope(s"${cargo.Actor}", SendResponse(Seq(
-            PlanetsideAttributeMessage(cargoGUID, 0, cargo.Health),
-            PlanetsideAttributeMessage(cargoGUID, cargo.Definition.shieldUiAttribute, cargo.Shields)
-          )))
-          CargoMountBehaviorForAll(carrier, cargo, mountPoint)
-          zone.actor ! ZoneActor.RemoveFromBlockMap(cargo)
-          false
-        } else if (distance > 625 || iteration >= 40) {
-          //vehicles moved too far away or took too long to get into proper position; abort mounting
-          log.debug(
-            "HandleCheckCargoMounting: cargo vehicle is too far away or didn't mount within allocated time - aborting"
-          )
-          cargo.Actor ! CargoBehavior.EndCargoMounting(carrierGUID)
-          val cargoDriverGUID = cargo.Seats(0).occupant.get.GUID
-          zone.VehicleEvents ! MessageEnvelope(
-            zone.id,
-            cargoDriverGUID,
-            SendResponse(CargoMountPointStatusMessage(
-                carrierGUID,
-                Default.GUID0,
-                Default.GUID0,
-                cargoGUID,
-                mountPoint,
-                CargoStatus.Empty,
-                0
-              ))
-          )
-          false
-          //sending packet to the cargo vehicle's client results in player being lock in own vehicle
-          //player gets stuck as "always trying to remount the cargo hold"
-          //obviously, don't do this
-        } else {
-          //cargo vehicle still not in position but there is more time to wait; reschedule check
-          true
-        }
-      case None =>
-        log.warn(s"HandleCheckCargoMounting: carrier vehicle $carrier does not have a cargo hold #$mountPoint")
+    CargoBehavior
+      .TestCargoVehicleOccupantsForSpecialCarry(cargo)
+      .map { flag =>
+        log.warn(s"HandleCheckCargoMounting: passenger in cargo vehicle carrying a ${flag.value}; abort cargo mounting process")
         cargo.Actor ! CargoBehavior.EndCargoMounting(carrierGUID)
         false
-      case _ =>
-        if (iteration == 0) {
-          log.warn(
-            s"HandleCheckCargoMounting: carrier vehicle $carrier already possesses cargo in hold #$mountPoint; this operation was initiated incorrectly"
-          )
-        } else {
-          log.error(
-            s"HandleCheckCargoMounting: something has attached to the carrier vehicle $carrier cargo of hold #$mountPoint while a cargo dismount event was ongoing; stopped at iteration $iteration / 40"
-          )
+      }
+      .getOrElse {
+        val zone     = carrier.Zone
+        val distance = Vector3.DistanceSquared(cargo.Position, carrier.Position)
+        carrier.CargoHold(mountPoint) match {
+          case Some(hold) if !hold.isOccupied && hold.canBeOccupiedBy(cargo) =>
+            log.debug(
+              s"HandleCheckCargoMounting: mount distance between $cargoGUID and $carrierGUID - actual=$distance, target=64"
+            )
+            if (distance <= 64) {
+              //cargo vehicle is close enough to assume to be physically within the carrier's hold; mount it
+              log.debug(s"HandleCheckCargoMounting: mounting cargo vehicle in carrier at distance of $distance")
+              CargoMountAction(carrier, cargo, hold, carrierGUID)
+              cargo.Velocity = None
+              zone.VehicleEvents ! MessageEnvelope(s"${cargo.Actor}", SendResponse(Seq(
+                PlanetsideAttributeMessage(cargoGUID, 0, cargo.Health),
+                PlanetsideAttributeMessage(cargoGUID, cargo.Definition.shieldUiAttribute, cargo.Shields)
+              )))
+              CargoMountBehaviorForAll(carrier, cargo, mountPoint)
+              zone.actor ! ZoneActor.RemoveFromBlockMap(cargo)
+              false
+            } else if (distance > 625 || iteration >= 40) {
+              //vehicles moved too far away or took too long to get into proper position; abort mounting
+              log.debug(
+                "HandleCheckCargoMounting: cargo vehicle is too far away or didn't mount within allocated time - aborting"
+              )
+              cargo.Actor ! CargoBehavior.EndCargoMounting(carrierGUID)
+              val cargoDriverGUID = cargo.Seats(0).occupant.get.GUID
+              zone.VehicleEvents ! MessageEnvelope(
+                zone.id,
+                cargoDriverGUID,
+                SendResponse(CargoMountPointStatusMessage(
+                  carrierGUID,
+                  Default.GUID0,
+                  Default.GUID0,
+                  cargoGUID,
+                  mountPoint,
+                  CargoStatus.Empty,
+                  0
+                ))
+              )
+              false
+              //sending packet to the cargo vehicle's client results in player being lock in own vehicle
+              //player gets stuck as "always trying to remount the cargo hold"
+              //obviously, don't do this
+            } else {
+              //cargo vehicle still not in position but there is more time to wait; reschedule check
+              true
+            }
+          case None =>
+            log.warn(s"HandleCheckCargoMounting: carrier vehicle $carrier does not have a cargo hold #$mountPoint")
+            cargo.Actor ! CargoBehavior.EndCargoMounting(carrierGUID)
+            false
+          case _ =>
+            if (iteration == 0) {
+              log.warn(
+                s"HandleCheckCargoMounting: carrier vehicle $carrier already possesses cargo in hold #$mountPoint; this operation was initiated incorrectly"
+              )
+            } else {
+              log.error(
+                s"HandleCheckCargoMounting: something has attached to the carrier vehicle $carrier cargo of hold #$mountPoint while a cargo dismount event was ongoing; stopped at iteration $iteration / 40"
+              )
+            }
+            cargo.Actor ! CargoBehavior.EndCargoMounting(carrierGUID)
+            false
         }
-        cargo.Actor ! CargoBehavior.EndCargoMounting(carrierGUID)
-        false
-    }
+      }
   }
 
   /**

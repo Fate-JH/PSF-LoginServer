@@ -5,23 +5,24 @@ import akka.actor.typed.receptionist.Receptionist
 import akka.actor.typed.scaladsl.adapter.ClassicActorRefOps
 import akka.actor.{Actor, ActorContext, ActorRef, Cancellable, Props}
 import net.psforever.actors.zone.BuildingActor
+import net.psforever.objects.definition.ExoSuitDefinition
 import net.psforever.objects.{Default, GlobalDefinitions, Player}
 import net.psforever.objects.definition.converter.OCM
 import net.psforever.objects.guid.{GUIDTask, StraightforwardTask, TaskBundle, TaskWorkflow}
 import net.psforever.objects.serverobject.beam.{VanuModuleBeam, VanuModuleBeamControl}
 import net.psforever.objects.serverobject.damage.Damageable
-import net.psforever.objects.serverobject.flag.base.CarriableFlag
+import net.psforever.objects.serverobject.flag.base.{CarriableFlag, FlagCategory}
 import net.psforever.objects.serverobject.flag.module.{ModuleChargeState, VanuModule, VanuModuleNode}
 import net.psforever.objects.serverobject.structures.Building
 import net.psforever.objects.zones.Zone
-import net.psforever.packet.game.packets.{GenericObjectActionEnum, ObjectAttachMessage, ObjectDetachMessage, TriggeredSound}
+import net.psforever.packet.game.packets.{ChatMsg, GenericObjectActionEnum, ObjectAttachMessage, ObjectDetachMessage, TriggeredSound}
 import net.psforever.services.ServiceManager.{Lookup, LookupResult}
 import net.psforever.services.base.envelope.{BundledEnvelope, MessageEnvelope}
 import net.psforever.services.base.message.{GenericObjectAction, ObjectDelete, PlanetsideAttribute, SelfRespondingEvent, SendResponse}
 import net.psforever.services.{ServiceManager, VanuModuleRotationService}
 import net.psforever.services.base.{EventServiceSupport, GenericSupportEnvelopeOnly}
 import net.psforever.services.local.LocalAction
-import net.psforever.types.{PlanetSideEmpire, Vector3}
+import net.psforever.types.{ChatMessageType, PlanetSideEmpire, Vector3}
 
 import scala.concurrent.ExecutionContext.Implicits.global
 import scala.concurrent.Future
@@ -164,6 +165,26 @@ object VanuModuleManager {
   def CradleIsFunctionalStatus(cradle: VanuModuleNode): Boolean = {
     cradle.Faction != PlanetSideEmpire.NEUTRAL &&
       cradle.Owner.asInstanceOf[Building].CaptureTerminal.forall(_.HackedBy.isEmpty)
+  }
+
+  /**
+   * Check if the player's current uniform is suitable for carrying around a Vanu module.
+   * Display a message in event chat if not.
+   * @param zone where the interaction is taking place
+   * @param player prospective acrrier
+   * @param category type of Vanu module that would be carried
+   * @return `true`, if the player can carry a Vanu module; `false`, otherwise
+   */
+  private def ExosuitCanCarryModule(zone: Zone, player: Player, category: FlagCategory): Boolean = {
+    if (ExoSuitDefinition.Select(player.ExoSuit, player.Faction).CanNotSpecialCarry) {
+      zone.LocalEvents ! MessageEnvelope(
+        player.Name,
+        SendResponse(ChatMsg(ChatMessageType.UNK_227, s"@ArmorHas${category.value}"))
+      )
+      false
+    } else {
+      true
+    }
   }
 
   /**
@@ -876,7 +897,7 @@ class VanuModuleManager(zone: Zone) extends Actor {
   private def pickupModuleFromCradle(cradle: VanuModuleNode, player: Player): Unit = {
     cradle.captureFlag match {
       case Some(module: VanuModule)
-        if canHaveMoreRoamingModulesInZone =>
+        if canHaveMoreRoamingModulesInZone && ExosuitCanCarryModule(zone, player, module.ValidFlagType.category) =>
         val zoneid = module.Zone.id
         val flagGuid = module.GUID
         val playerPosition = player.Position
@@ -950,7 +971,7 @@ class VanuModuleManager(zone: Zone) extends Actor {
   private def pickUpModule(module: VanuModule, player: Player): Unit = {
     module.Carrier match {
       case None
-        if succeedAtRiskyAction(module) =>
+        if ExosuitCanCarryModule(zone, player, module.ValidFlagType.category) && succeedAtRiskyAction(module) =>
         val zoneid = module.Zone.id
         val flagCategory = module.ValidFlagType.category
         module.Carrier = Some(player)

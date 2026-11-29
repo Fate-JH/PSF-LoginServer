@@ -88,8 +88,6 @@ class GeneralLogic(val ops: GeneralOperations, implicit val context: ActorContex
     }
   }
 
-  sessionLogic.general.progressBarValue = Some(0f)
-
   def handlePlayerStateUpstream(pkt: PlayerStateMessageUpstream): Unit = {
     val PlayerStateMessageUpstream(
     avatarGuid,
@@ -124,48 +122,26 @@ class GeneralLogic(val ops: GeneralOperations, implicit val context: ActorContex
 //    if (isCrouching && !player.Crouching) {
 //      //dev stuff goes here
 //    }
-    if (isCrouching && !player.Crouching) {
-      val list: Seq[String] = Seq(
-        "@VehicleMount_CannotMountDueToVanuModule", //wants a mountable name
-        "@VehicleMount_CannotMountVehicleDueToVanuModule", //wants vehicle name
-        "@VehicleCargoMount_CannotMountDueToVanuModule", //wants the ferrying vehicle name
-        "@VehicleCargoMount_CannotMountDueFrameNotCrouched",  //wants the BFR name
-        "@VehicleSpeedIsLimitedDueToVanuModule",
-        "@VehiclePurchaseTerminalCannotUseDueToVanuModule",
-        "@CloakDisabledByCaptureFlag",
-        "@CloakDisabledByMonolithUnit",
-        "@CloakDisabledByVanuModule",
-        "@CloakDisabledByBall",
-        //"@FavoriteErrorArmorHasMonolithUnit", do not render to any message under UNK_277?
-        "@FavoriteErrorArmorHasVanuModule",
-        "@FavoriteErrorArmorHasCaptureFlag",
-        "@ArmorHasMonolithUnit",
-        "@ArmorHasVanuModule",
-        "@ArmorHasCaptureFlag",
-        "@TerminalErrorHasMonolithUnit",
-        "@TerminalErrorHasVanuModule",
-        "@TerminalErrorHasCaptureFlag",
-        //        "@CMT_REMOVE_VANUMODULE",
-        //        "@CMT_ADD_VANUMODULE",
-        "@VanuModuleFortifierUncharged",
-        "@VanuModuleFortifier"
-      )
-      val current = sessionLogic.general.progressBarValue.get.toInt
-      val currentText = list(current)
-      sessionLogic.general.progressBarValue = Some(((current + 1) % list.size).toFloat)
-      sendResponse(ChatMsg(ChatMessageType.UNK_227, currentText))
-      log.info(s"Displaying $currentText ...")
-    }
     player.Position = pos
     player.Velocity = vel
     player.Orientation = Vector3(player.Orientation.x, pitch, yaw)
     player.FacingYawUpper = yawUpper
     player.Crouching = isCrouching
     player.Jumping = isJumping
-    if (isCloaking && !player.Cloaked) {
-      sessionLogic.zoning.CancelZoningProcessWithDescriptiveReason("cancel_cloak")
+    val setCloaking = if (isCloaking) {
+      val hasAppropriateSuit = player.ExoSuit == ExoSuitType.Infiltration
+      if (hasAppropriateSuit && !player.Cloaked) {
+        sessionLogic.zoning.CancelZoningProcessWithDescriptiveReason("cancel_cloak")
+      }
+      player.Cloaked = hasAppropriateSuit
+      hasAppropriateSuit
+    } else {
+      player.Carrying.foreach { flag =>
+        sendResponse(ChatMsg(ChatMessageType.UNK_227, s"@CloakDisabledBy${flag.value}"))
+      }
+      player.Cloaked = false
+      false
     }
-    player.Cloaked = player.ExoSuit == ExoSuitType.Infiltration && isCloaking
     maxCapacitorTick(jumpThrust)
     if (isMovingPlus && sessionLogic.terminals.usingMedicalTerminal.isDefined) {
       continent.GUID(sessionLogic.terminals.usingMedicalTerminal) match {
@@ -227,7 +203,7 @@ class GeneralLogic(val ops: GeneralOperations, implicit val context: ActorContex
         isCrouching,
         isJumping,
         jumpThrust,
-        isCloaking,
+        setCloaking,
         isNotVisible,
         eagleEye
       )

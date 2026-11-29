@@ -263,17 +263,14 @@ class MountHandlerLogic(val ops: SessionMountHandlers, implicit val context: Act
       case Mountable.CanDismount(obj: Mountable, _, _) =>
         log.warn(s"DismountVehicleMsg: $obj is some dismountable object but nothing will happen for ${player.Name}")
 
-      case Mountable.CanNotMount(obj: Vehicle, seatNumber) =>
+      case Mountable.CanNotMount(obj: Vehicle, seatNumber, canNotMountReason) =>
         log.warn(s"MountVehicleMsg: ${tplayer.Name} attempted to mount $obj's seat $seatNumber, but was not allowed")
-        obj.GetSeatFromMountPoint(seatNumber).collect {
-          case seatNum if obj.SeatPermissionGroup(seatNum).contains(AccessPermissionGroup.Driver) =>
-            sendResponse(
-              ChatMsg(ChatMessageType.CMT_OPEN, wideContents=false, recipient="", "You are not the driver of this vehicle.", note=None)
-            )
-        }
+        canNotMountReason.foreach(str => sendResponse(ChatMsg(ChatMessageType.UNK_227, str)))
+        SessionMountHandlers.ResolutionForCanNotMountVehicle(obj, sessionLogic)
 
-      case Mountable.CanNotMount(obj: Mountable, seatNumber) =>
+      case Mountable.CanNotMount(obj: Mountable, seatNumber, canNotMountReason) =>
         log.warn(s"MountVehicleMsg: ${tplayer.Name} attempted to mount $obj's seat $seatNumber, but was not allowed")
+        canNotMountReason.foreach(str => sendResponse(ChatMsg(ChatMessageType.UNK_227, str)))
 
       case Mountable.CanNotDismount(obj: Vehicle, _, BailType.Normal)
         if obj.DeploymentState == DriveState.AutoPilot =>

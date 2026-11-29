@@ -83,8 +83,23 @@ object Terminal {
   /**
     * No action will result from interacting with this `Terminal`.
     * A result of a processed request.
+    * @param noDealReason potential error message to post to event chat (`UNK_227`)
     */
-  final case class NoDeal() extends Exchange
+  final case class NoDeal(noDealReason: Option[String]) extends Exchange
+
+  object NoDeal {
+    /**
+     * Overloaded constructor for a `NoDeal` resolution with no custom message.
+     * No action will result from interacting with this `Terminal`.
+     */
+    def apply(): NoDeal = NoDeal(None)
+    /**
+     * Overloaded constructor for a `NoDeal` resolution with an error message.
+     * No action will result from interacting with this `Terminal`.
+     * @param reason error message to post to event chat
+     */
+    def apply(reason: String): NoDeal = NoDeal(Some(reason))
+  }
 
   import net.psforever.types.ExoSuitType
 

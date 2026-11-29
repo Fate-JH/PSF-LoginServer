@@ -3,6 +3,7 @@ package net.psforever.objects.serverobject.terminals.tabs
 
 import akka.actor.ActorRef
 import net.psforever.objects.Player
+import net.psforever.objects.definition.ExoSuitDefinition
 import net.psforever.objects.equipment.Equipment
 import net.psforever.objects.serverobject.terminals.Terminal
 import net.psforever.packet.game.packets.ItemTransactionMessage
@@ -21,6 +22,9 @@ final case class ArmorWithAmmoPage(stock: Map[String, (ExoSuitType.Value, Int)],
   extends Tab {
   override def Buy(player: Player, msg: ItemTransactionMessage): Terminal.Exchange = {
     stock.get(msg.item_name) match {
+      case Some((suit: ExoSuitType.Value, _))
+        if ExoSuitDefinition.Select(suit, player.Faction).CanNotSpecialCarry && player.Carrying.nonEmpty =>
+        player.Carrying.map(str => Terminal.NoDeal(s"@ArmorHas${str.value}")).get
       case Some((suit: ExoSuitType.Value, subtype: Int)) =>
         Terminal.BuyExosuit(suit, subtype)
       case _ =>

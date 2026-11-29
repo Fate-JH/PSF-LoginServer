@@ -2,6 +2,7 @@
 package net.psforever.objects.serverobject.terminals.implant
 
 import akka.actor.ActorRef
+import net.psforever.objects.definition.ObjectDefinition
 import net.psforever.objects.serverobject.affinity.FactionAffinityBehavior
 import net.psforever.objects.serverobject.damage.Damageable.Target
 import net.psforever.objects.serverobject.damage.{Damageable, DamageableEntity, DamageableMountable}
@@ -97,17 +98,20 @@ class ImplantTerminalMechControl(mech: ImplantTerminalMech)
                                     obj: PlanetSideServerObject with Mountable,
                                     seatNumber: Int,
                                     player: Player
-                                  ): Boolean = {
-    val zone = obj.Zone
-    zone.map.terminalToInterface.get(obj.GUID.guid) match {
-      case Some(interface_guid) =>
-        (zone.GUID(interface_guid) match {
-          case Some(interface) => !interface.Destroyed
-          case None            => false
-        }) &&
-          super.mountTest(obj, seatNumber, player)
+                                  ): MountableBehavior.MountingReason = {
+    player.Carrying match {
+      case Some(flag) =>
+        MountableBehavior.UnmountableDueTo(s"@VehicleMount_CannotMountDueTo${flag.value}^${obj.Definition.asInstanceOf[ObjectDefinition].Name}")
       case None =>
-        false
+        val zone = obj.Zone
+        if (zone.map
+          .terminalToInterface.get(obj.GUID.guid)
+          .flatMap(zone.GUID)
+          .exists(!_.Destroyed)) {
+          super.mountTest(obj, seatNumber, player)
+        } else {
+          MountableBehavior.GenerallyUnmountable
+        }
     }
   }
 

@@ -29,6 +29,7 @@ class ExoSuitDefinition(private val suitType: ExoSuitType.Value)
   protected var capacitorRechargeDelayMillis: Int    = 0
   protected var capacitorRechargePerSecond: Int      = 0
   protected var capacitorDrainPerSecond: Int         = 0
+  protected var canNotSpecialCarry: Boolean          = false
   val collision: ExosuitCollisionData                = new ExosuitCollisionData()
   Name = "exo-suit"
   DamageUsing = DamageCalculations.AgainstExoSuit
@@ -70,6 +71,13 @@ class ExoSuitDefinition(private val suitType: ExoSuitType.Value)
   def CapacitorDrainPerSecond_=(value: Int): Int = {
     capacitorDrainPerSecond = value
     capacitorDrainPerSecond
+  }
+
+  def CanNotSpecialCarry: Boolean = canNotSpecialCarry
+
+  def CanNotSpecialCarry_=(canCarry: Boolean): Boolean = {
+    canNotSpecialCarry = canCarry
+    CanNotSpecialCarry
   }
 
   def InventoryScale: InventoryTile = inventoryScale
@@ -143,6 +151,7 @@ class SpecialExoSuitDefinition(private val suitType: ExoSuitType.Value) extends 
     obj.CapacitorRechargePerSecond = CapacitorRechargePerSecond
     obj.CapacitorDrainPerSecond = CapacitorDrainPerSecond
     obj.CapacitorRechargeDelayMillis = CapacitorRechargeDelayMillis
+    obj.CanNotSpecialCarry = CanNotSpecialCarry
     obj.InventoryScale = InventoryScale
     obj.InventoryOffset = InventoryOffset
     obj.Subtract.Damage0 = Subtract.Damage0

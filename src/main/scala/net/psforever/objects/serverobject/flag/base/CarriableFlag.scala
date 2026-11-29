@@ -13,7 +13,7 @@ object FlagCategory {
   /* Related to Vanu modules, but is not a vanu module */
   case object VanuModuleElement extends FlagCategory(value = "VanuModuleElement")
   case object MonolithUnit extends FlagCategory(value = "MonolithUnit")
-  case object RabbitBall extends FlagCategory(value = "RabbitBall")
+  case object RabbitBall extends FlagCategory(value = "Ball")
 }
 
 /* All flags and vanu modules specifically */

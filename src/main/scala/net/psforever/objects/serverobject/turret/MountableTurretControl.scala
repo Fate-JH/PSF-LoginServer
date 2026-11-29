@@ -2,6 +2,7 @@
 package net.psforever.objects.serverobject.turret
 
 import net.psforever.objects.Player
+import net.psforever.objects.definition.ObjectDefinition
 import net.psforever.objects.serverobject.PlanetSideServerObject
 import net.psforever.objects.serverobject.mount.{Mountable, MountableBehavior}
 import net.psforever.objects.sourcing.{PlayerSource, TurretSource}
@@ -36,7 +37,18 @@ trait MountableTurretControl
                                     obj: PlanetSideServerObject with Mountable,
                                     seatNumber: Int,
                                     player: Player
-                                  ): Boolean = MountableTurret.MountTest(TurretObject, player)
+                                  ): MountableBehavior.MountingReason = {
+    player.Carrying match {
+      case Some(flag) =>
+        MountableBehavior.UnmountableDueTo(s"@VehicleMount_CannotMountDueTo${flag.value}^${obj.Definition.asInstanceOf[ObjectDefinition].Name}")
+      case None =>
+        if (MountableTurret.MountTest(TurretObject, player)) {
+          MountableBehavior.CanMount
+        } else {
+          MountableBehavior.GenerallyUnmountable
+        }
+    }
+  }
 }
 
 object MountableTurret {

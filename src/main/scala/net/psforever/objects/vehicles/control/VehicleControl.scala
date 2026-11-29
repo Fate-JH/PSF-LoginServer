@@ -353,15 +353,33 @@ class VehicleControl(vehicle: Vehicle)
                                     obj: PlanetSideServerObject with Mountable,
                                     seatNumber: Int,
                                     user: Player
-                                  ): Boolean = {
-    val seatGroup = vehicle.SeatPermissionGroup(seatNumber).getOrElse(AccessPermissionGroup.Passenger)
-    val permission = vehicle.PermissionGroup(seatGroup.id).getOrElse(VehicleLockState.Empire)
-    (if (seatGroup == AccessPermissionGroup.Driver) {
-      vehicle.OwnerGuid.contains(user.GUID) || vehicle.OwnerGuid.isEmpty || permission != VehicleLockState.Locked
-    } else {
-      permission != VehicleLockState.Locked
-    }) &&
-    super.mountTest(obj, seatNumber, user)
+                                  ): MountableBehavior.MountingReason = {
+    super.mountTest(obj, seatNumber, user) match {
+      case MountableBehavior.CanMount =>
+        val seatGroup = vehicle.SeatPermissionGroup(seatNumber).getOrElse(AccessPermissionGroup.Passenger)
+        val permission = vehicle.PermissionGroup(seatGroup.id).getOrElse(VehicleLockState.Empire)
+        val isDriverSeat = seatGroup == AccessPermissionGroup.Driver
+        val isSeatUnlocked = permission != VehicleLockState.Locked
+        user.Carrying
+          .collect { case flag if isDriverSeat || vehicle.Definition.CanFly =>
+            MountableBehavior.UnmountableDueTo(s"@VehicleMount_CannotMountVehicleDueTo${flag.value}^${vehicle.Definition.Name}")
+          }
+          .getOrElse {
+            if (
+              isDriverSeat && (isSeatUnlocked || vehicle.OwnerGuid.contains(user.GUID) || vehicle.OwnerGuid.isEmpty)
+            ) {
+              //driver seat
+              MountableBehavior.CanMount
+            } else if (isSeatUnlocked) {
+              //passenger or gunner seat
+              MountableBehavior.CanMount
+            } else {
+              MountableBehavior.GenerallyUnmountable
+            }
+          }
+      case result =>
+        result
+    }
   }
 
   override def mountActionResponse(user: Player, @unused mountPoint: Int, seatNumber: Int): Unit = {

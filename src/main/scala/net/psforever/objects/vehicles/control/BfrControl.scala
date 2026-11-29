@@ -9,6 +9,7 @@ import net.psforever.objects.inventory.{GridInventory, InventoryItem}
 import net.psforever.objects.serverobject.{CommonMessages, PlanetSideServerObject}
 import net.psforever.objects.serverobject.containable.ContainableBehavior
 import net.psforever.objects.serverobject.damage.Damageable.Target
+import net.psforever.objects.serverobject.mount.{Mountable, MountableBehavior}
 import net.psforever.objects.serverobject.transfer.TransferBehavior
 import net.psforever.objects.sourcing.{SourceEntry, VehicleSource}
 import net.psforever.objects.vehicles._
@@ -143,6 +144,18 @@ class BfrControl(vehicle: Vehicle)
     }
     super.PutItemInSlotCallback(item, slot)
     specialArmWeaponEquipManagement(item, slot, handiness)
+  }
+
+  override def mountTest(
+                          obj: PlanetSideServerObject with Mountable,
+                          seatNumber: Int,
+                          user: Player
+                        ): MountableBehavior.MountingReason = {
+    if (vehicle.DeploymentState != DriveState.Kneeling) {
+      MountableBehavior.UnmountableDueTo("@VehicleCargoMount_CannotMountDueFrameNotCrouched")
+    } else {
+      super.mountTest(obj, seatNumber, user)
+    }
   }
 
   override def mountActionResponse(user: Player, @unused mountPoint: Int, seatNumber: Int): Unit = {
@@ -485,10 +498,6 @@ class BfrControl(vehicle: Vehicle)
     }
   }
 
-  /* since `specialArmWeaponActiveManagement` is called from `parseObjectActionForBFRs`,
-   * and `parseObjectActionForBFRs` gets called in `specialArmWeaponActiveManagement`,
-   * kill endless logic loops before they can happen by instructing the former to not call the latter (again) */
-  var notSpecialManagingArmWeapon: Boolean = true
   def specialArmWeaponActiveManagement(slotChanged: Int): Unit = {
     val ((thisSubsystem, (thisSlot, thisEquipment)), (_, (otherSlot, otherEquipment))) = {
       val pairedSystemsToSlots = pairedArmSlotSubsystems()
