@@ -26,11 +26,17 @@ object VanuModuleCanisterConverter extends ObjectCreateConverter[VanuModule]() {
             guid = Default.GUID0
           )
         ),
-        unk = 0L, //obj.GetRemainingTimeAlive(), //todo is this field anything?
+        unk1 = 0L,
         obj.DisplayFlagType match {
           case cmod: CarriableModule => cmod.module
           case _ => VanuModuleType.Invalid
-        }
+        },
+        unk2 = 0L,
+        unk3 = false,
+        unk4 = false,
+        unk5 = false,
+        unk6 = 0L,
+        roaming_time = obj.GetRoamingTime(defaultTime = 0L)
       )
     )
   }

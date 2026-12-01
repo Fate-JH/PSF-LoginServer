@@ -5,15 +5,19 @@ import net.psforever.types.{CavernBenefit, VanuModuleType}
 
 /* All flag categories */
 
-sealed abstract class FlagCategory(val value: String)
+sealed abstract class FlagCategory(val value: String, val description: String)
 
 object FlagCategory {
-  case object CaptureFlag extends FlagCategory(value = "CaptureFlag")
-  case object VanuModule extends FlagCategory(value = "VanuModule")
+  /* Lattice Logic Unit */
+  case object CaptureFlag extends FlagCategory(value = "CaptureFlag", description = "Flag")
+  /* Vanu module */
+  case object VanuModule extends FlagCategory(value = "VanuModule", description = "Module")
   /* Related to Vanu modules, but is not a vanu module */
-  case object VanuModuleElement extends FlagCategory(value = "VanuModuleElement")
-  case object MonolithUnit extends FlagCategory(value = "MonolithUnit")
-  case object RabbitBall extends FlagCategory(value = "Ball")
+  case object VanuModuleElement extends FlagCategory(value = "VanuModuleElement", description = "")
+  /* Monolith unit */
+  case object MonolithUnit extends FlagCategory(value = "MonolithUnit", description = "MonolithUnit")
+  /* Special event flag */
+  case object RabbitBall extends FlagCategory(value = "Ball", description = "Ball")
 }
 
 /* All flags and vanu modules specifically */

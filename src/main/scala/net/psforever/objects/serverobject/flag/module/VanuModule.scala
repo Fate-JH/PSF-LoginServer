@@ -2,7 +2,7 @@
 package net.psforever.objects.serverobject.flag.module
 
 import net.psforever.objects.serverobject.flag.base.{CarriableFlag, FlagDefinition, OwnedFlag}
-import net.psforever.objects.serverobject.interior.{InteriorAware, Sidedness}
+import net.psforever.objects.serverobject.interior.Sidedness
 import net.psforever.types.PlanetSideEmpire
 
 /**
@@ -22,14 +22,16 @@ object ModuleChargeState {
   case object Charged extends ModuleChargeState(value = true)
 }
 
+object VanuModule {
+  final val TimerOff: Long = Long.MaxValue
+}
+
 class VanuModule(fDef: FlagDefinition, validFlagType: CarriableFlag)
   extends OwnedFlag(fDef, validFlagType) {
-  private var end: Long = Long.MaxValue
-  private var expirationEnd: Long = Long.MaxValue
+  private var end: Long = VanuModule.TimerOff
+  private var expirationEnd: Long = VanuModule.TimerOff
 
   private var charged: ModuleChargeState = ModuleChargeState.NonPowered
-
-  private[module] var sidednessFunction: InteriorAware = new InitializationWhichSide(entity = this)
 
   def Charged: ModuleChargeState = charged
 
@@ -72,16 +74,16 @@ class VanuModule(fDef: FlagDefinition, validFlagType: CarriableFlag)
       end = startTime + durationTime
     } catch {
       case _: Exception =>
-        end = Long.MaxValue
+        end = VanuModule.TimerOff
     }
   }
 
   def isRoamingTimeSet: Boolean = {
-    end < Long.MaxValue
+    end < VanuModule.TimerOff
   }
 
   def GetRoamingTime(): Long = {
-    GetRoamingTime(defaultTime = Long.MaxValue)
+    GetRoamingTime(defaultTime = VanuModule.TimerOff)
   }
 
   def GetRoamingTime(defaultTime: Long): Long = {
@@ -103,16 +105,16 @@ class VanuModule(fDef: FlagDefinition, validFlagType: CarriableFlag)
       expirationEnd = startTime + durationTime
     } catch {
       case _: Exception =>
-        expirationEnd = Long.MaxValue
+        expirationEnd = VanuModule.TimerOff
     }
   }
 
   def isExpirationDurationSet: Boolean = {
-    expirationEnd < Long.MaxValue
+    expirationEnd < VanuModule.TimerOff
   }
 
   def GetRemainingExpirationTime(): Long = {
-    GetRemainingExpirationTime(System.currentTimeMillis(), defaultTime = Long.MaxValue)
+    GetRemainingExpirationTime(System.currentTimeMillis(), defaultTime = VanuModule.TimerOff)
   }
 
   def GetRemainingExpirationTime(defaultTime: Long): Long = {
@@ -128,28 +130,4 @@ class VanuModule(fDef: FlagDefinition, validFlagType: CarriableFlag)
       defaultTime
     }
   }
-}
-
-private class RegularWhichSide(entity: VanuModule)
-  extends InteriorAware {
-
-  def WhichSide: Sidedness = {
-    entity.Carrier.map(_.WhichSide).getOrElse(entity.WhichSide)
-  }
-
-  def WhichSide_=(thisSide: Sidedness): Sidedness =
-    entity.WhichSide_=(thisSide)
-}
-
-private class InitializationWhichSide(entity: VanuModule)
-  extends InteriorAware {
-
-  def WhichSide: Sidedness = {
-    val out = entity.WhichSide
-    entity.sidednessFunction = new RegularWhichSide(entity)
-    out
-  }
-
-  def WhichSide_=(thisSide: Sidedness): Sidedness =
-    entity.WhichSide_=(thisSide)
 }

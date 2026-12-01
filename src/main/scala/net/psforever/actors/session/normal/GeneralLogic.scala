@@ -119,9 +119,30 @@ class GeneralLogic(val ops: GeneralOperations, implicit val context: ActorContex
       }
     }
     ops.fallHeightTracker(pos.z)
-//    if (isCrouching && !player.Crouching) {
-//      //dev stuff goes here
-//    }
+    if (isCrouching && !player.Crouching) {
+      //dev stuff goes here
+      val list = List(
+        "@VMNoPickupForceDomeActive",
+        "@VMNoPickupHeavyArmor",
+        "@VMNoPickupHaveBall","@VMNoPickupHaveMonolithUnit","@VMNoPickupHaveVortexModule","@VMNoPickupHaveCaptureFlag",
+        "@NoDeconstructWithModule","@NoDeconstructWithMonolithUnit","@NoDeconstructWithFlag",
+        "@ReceptacleInfoEmpty","@ReceptacleInfo",
+        "@ReceptacleUse","@ReceptacleModuleAlreadyInstalled","@ReceptacleWrongModuleType","@ReceptacleWrongEmpire","@ReceptacleUseWrongEmpire",
+        "@ReceptaclePlaceModule","@ReceptacleReplaceModule","@ReceptacleRemoveModule","@ReceptacleStealModule",
+        "@ReceptacleBuildingHacked",
+        "@ReceptacleTooManyInWorld","@ReceptacleTooManyInTransit","@ReceptacleAlreadyHaveModule",
+        "@ReceptacleUserInHeavyArmor",
+        "@ReceptacleHasCaptureFlag",
+        "@ShowCradleUserWrongEmpire","@ShowCradleUserSameEmpire",
+        "@PainModuleDamage",
+        "@NoTeleport_LLU","@NoTeleport_MonolithUnit","@NoTeleport_Module","@NoTeleport_StasisBox","@NoTeleport_Generic"
+      )
+      val index = sessionLogic.general.progressBarValue.getOrElse(0f).toInt
+      val output = list(index)
+      log.info(s"Displaying string $output ...")
+      sendResponse(ChatMsg(ChatMessageType.UNK_227, output))
+      sessionLogic.general.progressBarValue = Some(((index + 1) % list.size).toFloat)
+    }
     player.Position = pos
     player.Velocity = vel
     player.Orientation = Vector3(player.Orientation.x, pitch, yaw)

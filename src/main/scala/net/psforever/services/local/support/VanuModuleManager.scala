@@ -15,7 +15,8 @@ import net.psforever.objects.serverobject.flag.base.{CarriableFlag, FlagCategory
 import net.psforever.objects.serverobject.flag.module.{ModuleChargeState, VanuModule, VanuModuleNode}
 import net.psforever.objects.serverobject.structures.Building
 import net.psforever.objects.zones.Zone
-import net.psforever.packet.game.packets.{ChatMsg, GenericObjectActionEnum, ObjectAttachMessage, ObjectDetachMessage, TriggeredSound}
+import net.psforever.packet.PlanetSideGamePacket
+import net.psforever.packet.game.packets.{ChatMsg, GenericObjectActionEnum, ObjectAttachMessage, ObjectDetachMessage, PlanetsideAttributeMessage, TriggeredSound}
 import net.psforever.services.ServiceManager.{Lookup, LookupResult}
 import net.psforever.services.base.envelope.{BundledEnvelope, MessageEnvelope}
 import net.psforever.services.base.message.{GenericObjectAction, ObjectDelete, PlanetsideAttribute, SelfRespondingEvent, SendResponse}
@@ -124,6 +125,29 @@ object VanuModuleManager {
   /* support functions */
 
   /**
+   * Construct an `ObjectCreateMessage` packet for the Vanu module.
+   * If the module is expired as per conditions in the Vanu module lifecycle,
+   * do not report its remaining roaming time in packet form.
+   * This creates an interesting environment while performing "risky actions".
+   * @param module Vanu module
+   * @return a packet that demonstrates this Vanu module
+   * @see [[OCM]]
+   * @see [[VanuModule.SetRoamingTime]]
+   * @see [[Expiration]]
+   */
+  private def CreateModulePacket(module: VanuModule): PlanetSideGamePacket = {
+    if (module.Charged.isInstanceOf[Expiration]) {
+      val roamingTime = module.GetRoamingTime()
+      module.SetRoamingTime(VanuModule.TimerOff)
+      val out = OCM.apply(module)
+      module.SetRoamingTime(roamingTime)
+      out
+    } else {
+      OCM.apply(module)
+    }
+  }
+
+  /**
    * For the Vanu modules in a specific zone,
    * create a series of game packets that properly describes the modules
    * and their current relationships and situations in the zone.
@@ -137,7 +161,7 @@ object VanuModuleManager {
   private def CreateModulesInZone(zone: Zone, channel: String, moduleList: Seq[VanuModule]): Unit = {
     val outputList = moduleList
       .flatMap { flag =>
-        val objectCreatePacket = OCM.apply(flag)
+        val objectCreatePacket = CreateModulePacket(flag)
         flag.Carrier
           .map(p => ObjectAttachMessage(p.GUID, flag.GUID, Player.SpecialCarrySlot))
           .orElse {
@@ -171,15 +195,15 @@ object VanuModuleManager {
    * Check if the player's current uniform is suitable for carrying around a Vanu module.
    * Display a message in event chat if not.
    * @param zone where the interaction is taking place
-   * @param player prospective acrrier
-   * @param category type of Vanu module that would be carried
+   * @param player prospective carrier
    * @return `true`, if the player can carry a Vanu module; `false`, otherwise
    */
-  private def ExosuitCanCarryModule(zone: Zone, player: Player, category: FlagCategory): Boolean = {
+  private def ExosuitCanCarryModule(zone: Zone, player: Player) = {
     if (ExoSuitDefinition.Select(player.ExoSuit, player.Faction).CanNotSpecialCarry) {
+      //also, @ArmorHas^flag and @VMNoPickupHeavyArmor for hardcoded examples
       zone.LocalEvents ! MessageEnvelope(
         player.Name,
-        SendResponse(ChatMsg(ChatMessageType.UNK_227, s"@ArmorHas${category.value}"))
+        SendResponse(ChatMsg(ChatMessageType.UNK_227, s"@ReceptacleUserInHeavyArmor")) //actually a generic message
       )
       false
     } else {
@@ -249,6 +273,49 @@ object VanuModuleManager {
   }
 
   /**
+   * As long as the capitol force dome is active,
+   * installed modules are protected from being stolen from their cradles.
+   * @param faction allegiance of the player who wants to steal the module
+   * @param cradle receptacle where the module is installed
+   * @return `true`, if the module will be stolen;
+   *         `false`, otherwise
+   */
+  private def AccessProtectedByCapitolForceDome(faction: PlanetSideEmpire.Value, cradle: VanuModuleNode): Boolean = {
+    if (faction != cradle.Faction && cradle.Owner.asInstanceOf[Building].ForceDome.exists(_.Energized)) {
+      val zone = cradle.Zone
+      zone.LocalEvents ! MessageEnvelope(zone.id, SendResponse(ChatMsg(ChatMessageType.UNK_227, "@VMNoPickupForceDomeActive")))
+      false
+    } else {
+      true
+    }
+  }
+
+  /**
+   * Dispatch a message (regarding Vanu module activity) to everyone in a region of distance.
+   * @param zone zone where the message is being sent
+   * @param location coordinates from which the message is being sent
+   * @param range how far away the recipients can receive the message
+   * @param exclude who will never hear the message
+   * @param chatMsgString message, to be displayed as a `UNK_227` event
+   * @return composed message delivery envelopes
+   */
+  private def ActionMessageBroadcast(
+                                      zone: Zone,
+                                      location: Vector3,
+                                      range: Float,
+                                      exclude: String,
+                                      chatMsgString: String
+                                    ): List[MessageEnvelope] = {
+    val bakedChatMsg = SendResponse(ChatMsg(ChatMessageType.UNK_227, chatMsgString))
+    zone
+      .blockMap
+      .sector(location, range)
+      .livePlayerList
+      .filterNot(_.Name.equals(exclude))
+      .map(target => MessageEnvelope(target.Name, bakedChatMsg))
+  }
+
+  /**
    * How many modules does a given empire claim as their own, under their control and offering their soldiers benefits?
    * @param faction module-owning empire
    * @return number of Vanu modules this empire claims ownership of
@@ -280,6 +347,8 @@ object VanuModuleManager {
    *         `false`, otherwise
    */
   private def TryGiveFactionModuleOwnership(
+                                             zone: Zone,
+                                             channel: String,
                                              faction: PlanetSideEmpire.Value,
                                              moduleFaction: PlanetSideEmpire.Value
                                            ): Boolean = {
@@ -287,6 +356,11 @@ object VanuModuleManager {
       GlobalModuleOwnershipCount.update(faction, GlobalModuleOwnershipCount(faction) + 1)
       true
     } else {
+      val count = GlobalModuleOwnershipCount(faction)
+      zone.LocalEvents ! MessageEnvelope(
+        channel,
+        SendResponse(ChatMsg(ChatMessageType.UNK_227, s"@ReceptacleTooManyInWorld^$faction~^$count"))
+      ) //"The [] already has [] Modules installed in bases.  You have to steal ..."
       false
     }
   }
@@ -432,6 +506,8 @@ object VanuModuleManager {
 class VanuModuleManager(zone: Zone) extends Actor {
   import VanuModuleManager._
 
+  private val log = org.log4s.getLogger(s"{zone.id}-VanuModuleManager")
+
   /** list of Vanu module spawners */
   private var cradles: Seq[VanuModuleNode] = Seq()
   /** list of Vanu modules whose lifecycle is managed by this zone */
@@ -550,6 +626,7 @@ class VanuModuleManager(zone: Zone) extends Actor {
     cradles
       .find(_.GUID == spawnerGuid)
       .getOrElse {
+        log.debug(s"added spawner #${spawnerGuid.guid}")
         cradles = cradles :+ spawner
         spawner.captureFlag.collect { case o: VanuModule => trackModule(o) }
       }
@@ -565,6 +642,7 @@ class VanuModuleManager(zone: Zone) extends Actor {
     cradles.indexWhere(_.GUID == spawnerGuid) match {
       case -1 => ()
       case index =>
+        log.debug(s"removed spawner #${spawnerGuid.guid}")
         cradles = cradles.take(index) ++ cradles.drop(index + 1)
         spawner.captureFlag.collect { case o: VanuModule => untrackModule(o) }
     }
@@ -710,7 +788,7 @@ class VanuModuleManager(zone: Zone) extends Actor {
    * @param module Vanu module to explode
    */
   private def explodeModule(module: VanuModule): Unit = {
-    module.SetRoamingTime(Long.MaxValue)
+    module.SetRoamingTime(VanuModule.TimerOff)
     module.SetExpirationTime(durationTime = 2000L) //will vanish after this
     module.Destroyed = true //set module to invalid
     module.Carrier match {
@@ -748,11 +826,26 @@ class VanuModuleManager(zone: Zone) extends Actor {
    * @param module Vanu module that has expired
    */
   private def expireTheModule(module: VanuModule): Unit = {
+    val zoneid = zone.id
     val calculatedExplosionTime = (math.random() * 299001d).toLong + 1000L //between 1s and 5min
     module.SetRoamingTime(GetIdealRoamingTime(module, calculatedExplosionTime))
-    module.SetExpirationTime(Long.MaxValue)
+    module.SetExpirationTime(VanuModule.TimerOff)
     module.Charged = VanuModuleManager.Expiration(module.Charged.value)
-    zone.LocalEvents ! MessageEnvelope(zone.id, LocalAction.TriggerSound(TriggeredSound.ModuleAlarmBeep, module.Position, 15, volume = 1.0f))
+    module.Carrier match {
+      case Some(player) =>
+        zone.LocalEvents ! BundledEnvelope(
+          MessageEnvelope(zoneid, LocalAction.TriggerSound(TriggeredSound.ModuleAlarmBeep, module.Position, 15, volume = 1.0f)),
+          MessageEnvelope(zoneid, SendResponse(
+            CreateModulePacket(module),
+            ObjectAttachMessage(player.GUID, module.GUID, Player.SpecialCarrySlot)
+          ))
+        )
+      case None =>
+        zone.LocalEvents ! BundledEnvelope(
+          MessageEnvelope(zoneid, LocalAction.TriggerSound(TriggeredSound.ModuleAlarmBeep, module.Position, 15, volume = 1.0f)),
+          MessageEnvelope(zoneid, SendResponse(CreateModulePacket(module)))
+        )
+    }
   }
 
   /**
@@ -775,10 +868,17 @@ class VanuModuleManager(zone: Zone) extends Actor {
    * Every zone has a limit to the number of "roaming" modules that are allowed at one time.
    * A roaming module is one that is not in a Vanu module receptacle.
    * It is in someone's hands or it is on the ground.
-   * @return
+   * @return `true`, if more roaming modules can be added;
+   *         `false`, otherwise
    */
-  private def canHaveMoreRoamingModulesInZone: Boolean = {
-    trackedModules.count(!_.isInstalled) < zone.Info.moduleRoamingLimit
+  private def canHaveMoreRoamingModulesInZone(channel: String): Boolean = {
+    val roamingNumber = trackedModules.count(!_.isInstalled)
+    if (roamingNumber < zone.Info.moduleRoamingLimit) {
+      true
+    } else {
+      zone.LocalEvents ! MessageEnvelope(channel, SendResponse(ChatMsg(ChatMessageType.UNK_227, s"@ReceptacleTooManyInTransit^$roamingNumber")))
+      false
+    }
   }
 
   /**
@@ -842,18 +942,65 @@ class VanuModuleManager(zone: Zone) extends Actor {
     val remainingTimeAlive = module.GetRoamingTime().toDouble
     if (math.random() * remainingTimeAlive < 10000d + math.pow(5, attempts + 1)) {
       //explode upon action
+      log.info(s"${module.Carrier.map(_.Name).getOrElse("Somebody")} failed to properly handle a Vanu module!")
       explodeModule(module)
       false
     } else {
       //no explosion; survived compromised action
       zone.LocalEvents ! MessageEnvelope(zone.id, LocalAction.TriggerSound(TriggeredSound.ModuleAlarmBeep, module.Position, 15, volume = 1.0f))
-      module.SetRoamingTime(remainingTimeAlive.toLong - attempts.toLong * 1000L)
       module.Charged = VanuModuleManager.Expiration(state, attempts + 1)
+      module.SetRoamingTime(remainingTimeAlive.toLong - attempts.toLong * 1000L)
       true
     }
   }
 
-  /* vanu module packet handling */
+  /**
+   * Common message for picking up modules.
+   * @param name player who picked up the module
+   * @param faction allegiance of the player
+   * @param location where the module was picked up
+   * @param flagType what the module looked like
+   * @return composed message delivery envelopes
+   */
+  private def pickUpModuleBroadcast(
+                                     name: String,
+                                     faction: PlanetSideEmpire.Value,
+                                     location: Vector3,
+                                     flagType: FlagCategory
+                                   ): List[MessageEnvelope] = {
+    ActionMessageBroadcast(
+      zone,
+      location,
+      range = 25f,
+      name,
+      chatMsgString = s"@VMPickedUpModule^$name~^$faction~^${flagType.value}"
+    )
+  }
+
+  /**
+   * Common message for dropping modules onto the floor.
+   * @param name player who picked up the module
+   * @param faction allegiance of the player
+   * @param location where the module was picked up
+   * @param flagType what the module looked like
+   * @return composed message delivery envelopes
+   */
+  private def dropModuleBroadcast(
+                                   name: String,
+                                   faction: PlanetSideEmpire.Value,
+                                   location: Vector3,
+                                   flagType: FlagCategory
+                                 ): List[MessageEnvelope] = {
+    ActionMessageBroadcast(
+      zone,
+      location,
+      range = 50f,
+      name,
+      chatMsgString = s"@VMDroppedModule^$name~^$faction~^${flagType.value}"
+    )
+  }
+
+  /* vanu module action handling */
 
   /**
    * Explicitly cycle which module spawners are active.
@@ -869,6 +1016,7 @@ class VanuModuleManager(zone: Zone) extends Actor {
    * @param startModules module types that should be activated if they are not
    */
   private def rotationHasOccurred(stopModules: Seq[CarriableFlag], startModules: Seq[CarriableFlag]): Unit = {
+    log.debug(s"module rotation to ${startModules.mkString(", ")}")
     val stopModuleSet = stopModules.toSet
     val startModuleSet = startModules.toSet
     val stopAndStartModules = stopModuleSet.intersect(startModuleSet)
@@ -897,7 +1045,10 @@ class VanuModuleManager(zone: Zone) extends Actor {
   private def pickupModuleFromCradle(cradle: VanuModuleNode, player: Player): Unit = {
     cradle.captureFlag match {
       case Some(module: VanuModule)
-        if canHaveMoreRoamingModulesInZone && ExosuitCanCarryModule(zone, player, module.ValidFlagType.category) =>
+        if AccessProtectedByCapitolForceDome(player.Faction, cradle) &&
+          ExosuitCanCarryModule(zone, player) &&
+          canHaveMoreRoamingModulesInZone(player.Name) =>
+        log.info(s"${player.Name} has taken a ${module.Charged} module fromm the ${cradle.DisplayFlagType.value} receptacle.")
         val zoneid = module.Zone.id
         val flagGuid = module.GUID
         val playerPosition = player.Position
@@ -916,9 +1067,9 @@ class VanuModuleManager(zone: Zone) extends Actor {
           RemoveModuleFromFactionOwnership(cradle.Faction)
         }
         module.Position = Vector3.Zero //spawn far out of sight, at first
-        val flagOcmPacket = OCM.apply(module)
+        val flagOcmPacket = CreateModulePacket(module)
         module.Position = playerPosition
-        zone.LocalEvents ! BundledEnvelope(
+        zone.LocalEvents ! BundledEnvelope(Seq(
           MessageEnvelope(zoneid, LocalAction.TriggerSound(TriggeredSound.ModulePickup, playerPosition, 15, volume = 0.8f)),
           MessageEnvelope(zoneid, SendResponse(
             ObjectDetachMessage(cradle.GUID, flagGuid, cradle.Position, 0, 0, 0), /* cradle emits module */
@@ -926,7 +1077,7 @@ class VanuModuleManager(zone: Zone) extends Actor {
             ObjectAttachMessage(player.GUID, flagGuid, Player.SpecialCarrySlot) /* module held by player */
           )),
           MessageEnvelope(player.Name, LocalAction.PlayerCollectsFlag(flagCategory, module.GUID))
-        )
+        ) ++ pickUpModuleBroadcast(player.Name, player.Faction, playerPosition, flagCategory))
       case _ => ()
     }
   }
@@ -943,6 +1094,7 @@ class VanuModuleManager(zone: Zone) extends Actor {
     module.Carrier match {
       case Some(player)
         if succeedAtRiskyAction(module) =>
+        log.info(s"${player.Name} has put a ${module.DisplayFlagType.value} module on the ground.")
         val zoneid = zone.id
         val playerPosition = player.Position
         val flagPosition = playerPosition + FlagHoverHeight
@@ -952,11 +1104,11 @@ class VanuModuleManager(zone: Zone) extends Actor {
         module.WhichSide = player.WhichSide
         module.Carrier = None
         player.Carrying = None
-        zone.LocalEvents ! BundledEnvelope(
+        zone.LocalEvents ! BundledEnvelope(Seq(
           MessageEnvelope(zoneid, LocalAction.TriggerSound(TriggeredSound.ModuleDrop, playerPosition, 15, volume = 0.8f)),
           MessageEnvelope(zoneid, SendResponse(ObjectDetachMessage(player.GUID, module.GUID, flagPosition, 0, 0, flagOrientation.z))),
           MessageEnvelope(player.Name, LocalAction.PlayerDropsFlag(module.GUID))
-        )
+        ) ++ dropModuleBroadcast(player.Name, player.Faction, player.Position, module.ValidFlagType.category))
       case _ => ()
     }
   }
@@ -971,16 +1123,20 @@ class VanuModuleManager(zone: Zone) extends Actor {
   private def pickUpModule(module: VanuModule, player: Player): Unit = {
     module.Carrier match {
       case None
-        if ExosuitCanCarryModule(zone, player, module.ValidFlagType.category) && succeedAtRiskyAction(module) =>
+        if ExosuitCanCarryModule(zone, player) && succeedAtRiskyAction(module) =>
         val zoneid = module.Zone.id
         val flagCategory = module.ValidFlagType.category
+        log.info(s"${player.Name} has collected a ${module.DisplayFlagType.value} module from off the ground.")
         module.Carrier = Some(player)
         player.Carrying = Some(flagCategory)
-        zone.LocalEvents ! BundledEnvelope(
+        zone.LocalEvents ! BundledEnvelope(Seq(
           MessageEnvelope(zoneid, LocalAction.TriggerSound(TriggeredSound.ModulePickup, player.Position, 15, volume = 0.8f)),
-          MessageEnvelope(zoneid, SendResponse(ObjectAttachMessage(player.GUID, module.GUID, Player.SpecialCarrySlot))),
+          MessageEnvelope(zone.id, SendResponse(
+            CreateModulePacket(module),
+            ObjectAttachMessage(player.GUID, module.GUID, Player.SpecialCarrySlot)
+          )),
           MessageEnvelope(player.Name, LocalAction.PlayerCollectsFlag(flagCategory, module.GUID))
-        )
+        ) ++ pickUpModuleBroadcast(player.Name, player.Faction, player.Position, flagCategory))
       case _ => ()
     }
   }
@@ -997,6 +1153,7 @@ class VanuModuleManager(zone: Zone) extends Actor {
    *               in general, should be the player who is currently carrying the module
    */
   private def startChargingModule(module: VanuModule, beam: VanuModuleBeam, player: Player): Unit = {
+    log.info(s"${player.Name} has started charging a non-powered module.")
     zone.LocalEvents ! MessageEnvelope(zone.id, PlanetsideAttribute(player.GUID, 73, 1)) //charging pose and progress UI
     //todo ChatMessageType.UNK_227 -> @ChargingVanuModuleMessage
     //it takes 60 second to charge a module; we can not change the rate of the aforementioned progress bar att
@@ -1075,6 +1232,7 @@ class VanuModuleManager(zone: Zone) extends Actor {
    *               in general, should be the player who is currently carrying the module
    */
   private def chargeModuleHeldByPlayer(module: VanuModule, player: Player): Unit = {
+    log.info(s"${player.Name} has completed charging a ${module.DisplayFlagType.value} module!")
     val zoneid = zone.id
     chargeModuleBasics(module)
     val playerPosition = player.Position
@@ -1084,7 +1242,8 @@ class VanuModuleManager(zone: Zone) extends Actor {
     zone.LocalEvents ! BundledEnvelope(
       MessageEnvelope(zoneid, LocalAction.TriggerSound(TriggeredSound.ModuleStabilized, playerPosition, 15, volume = 0.8f)),
       MessageEnvelope(zoneid, SendResponse(
-        flagOcmPacket, /* overwrite with charged module */
+        flagOcmPacket,
+        PlanetsideAttributeMessage(module.GUID, 76, 1),
         ObjectAttachMessage(player.GUID, module.GUID, Player.SpecialCarrySlot) /* charged module held by player */
       ))
     )
@@ -1096,11 +1255,15 @@ class VanuModuleManager(zone: Zone) extends Actor {
    * @param module Vanu module to be charged
    */
   private def chargeModuleAlone(module: VanuModule): Unit = {
+    log.info(s"A ${module.DisplayFlagType.value} module has been charged!")
     val zoneid = zone.id
     chargeModuleBasics(module)
     zone.LocalEvents ! BundledEnvelope(
       MessageEnvelope(zoneid, LocalAction.TriggerSound(TriggeredSound.ModuleStabilized, module.Position, 15, volume = 0.8f)),
-      MessageEnvelope(zoneid, SendResponse(OCM.apply(module))) /* overwrite with charged module */
+      MessageEnvelope(zoneid, SendResponse(
+        OCM.apply(module),
+        PlanetsideAttributeMessage(module.GUID, 76, 1)
+      ))
     )
   }
 
@@ -1135,12 +1298,22 @@ class VanuModuleManager(zone: Zone) extends Actor {
   private def installModuleIntoCradle(module: VanuModule, cradle: VanuModuleNode, player: Player): Unit = {
     cradle.captureFlag match {
       case None
-        if succeedAtRiskyInstallation(module) && TryGiveFactionModuleOwnership(cradle.Faction, module.FlagFaction) =>
+        if {
+          cradle.Owner.asInstanceOf[Building]
+            .GetModuleCradles
+            .flatMap(_.captureFlag.map(_.ValidFlagType))
+            .contains(module.ValidFlagType)
+        } =>
+        zone.LocalEvents ! MessageEnvelope(zone.id, SendResponse(ChatMsg(ChatMessageType.UNK_227, "@ReceptacleModuleAlreadyInstalled")))
+
+      case None
+        if succeedAtRiskyInstallation(module) && TryGiveFactionModuleOwnership(zone, player.Name, cradle.Faction, module.FlagFaction) =>
         val moduleGuid = module.GUID
         val zone = cradle.Zone
         val owner = cradle.Owner.asInstanceOf[Building]
+        log.info(s"${player.Name} has installed a ${module.DisplayFlagType.value} module into a cradle of ${owner.Name}.")
         SetModuleInstallationTime(module)
-        module.SetRoamingTime(Long.MaxValue) //deactivate
+        module.SetRoamingTime(VanuModule.TimerOff) //deactivate
         module.Charged = ModuleChargeState.Charged
         module.Position = cradle.Position + FlagHoverHeight
         module.Orientation = cradle.Orientation
@@ -1170,11 +1343,12 @@ class VanuModuleManager(zone: Zone) extends Actor {
   private def freeModuleFromCradle(cradle: VanuModuleNode): Unit = {
     cradle.captureFlag match {
       case Some(module: VanuModule)
-        if canHaveMoreRoamingModulesInZone =>
+        if canHaveMoreRoamingModulesInZone(zone.id) =>
         val zone = cradle.Zone
         val zoneid = zone.id
         val flagPosition = cradle.Position + FlagHoverHeight
         val flagOrientation = cradle.Orientation
+        log.info(s"The ${module.DisplayFlagType.value} module that was installed in ${cradle.Owner.asInstanceOf[Building].Name} has just popped out of its cradle!")
         module.SetRoamingTime(GetIdealRoamingTime(module, suggestedTime = 900000L)) //(ms; or, 15 minutes)
         if (cradle.ValidFlagType != module.ValidFlagType) {
           RemoveModuleFromFactionOwnership(cradle.Faction)
@@ -1185,7 +1359,10 @@ class VanuModuleManager(zone: Zone) extends Actor {
         module.Orientation = flagOrientation
         zone.LocalEvents ! BundledEnvelope(
           MessageEnvelope(zoneid, LocalAction.TriggerSound(TriggeredSound.ModuleDrop, flagPosition, 15, volume = 0.8f)),
-          MessageEnvelope(zoneid, SendResponse(ObjectDetachMessage(cradle.GUID, module.GUID, flagPosition, 0, 0, flagOrientation.z)))
+          MessageEnvelope(zoneid, SendResponse(
+            ObjectDetachMessage(cradle.GUID, module.GUID, flagPosition, 0, 0, flagOrientation.z),
+            OCM.apply(module)
+          ))
         )
         cradle.Owner.Actor ! BuildingActor.AmenityStateChange(cradle)
       case _ => ()
@@ -1201,6 +1378,13 @@ class VanuModuleManager(zone: Zone) extends Actor {
    * @param facility cavern facility
    */
   private def moduleFacilityLost(facility: Building): Unit = {
+    log.info(s"Module facility ${facility.Name} was hacked!  All of its Vanu modules are forfeit!")
+    facility.PlayersInSOI.foreach(player =>
+      zone.LocalEvents ! MessageEnvelope(
+        player.Name,
+        SendResponse(ChatMsg(ChatMessageType.UNK_227, "@ReceptacleBuildingHacked"))
+      )
+    )
     val (compromisedModules, retainedModules) = trackedModules.partition(_.Owner eq facility)
     val (installedModules, roamingModules) = compromisedModules.partition(_.isInstalled)
     trackedModules = retainedModules
@@ -1265,8 +1449,7 @@ class VanuModuleManager(zone: Zone) extends Actor {
       MessageEnvelope(zoneid, SendResponse(OCM.apply(module)))
     )
     thisZone.LocalEvents ! MessageEnvelope(zone.id, SendResponse(ObjectAttachMessage(cradle.GUID, module.GUID, 0)))
-    owner.Actor ! BuildingActor.AmenityStateChange(cradle)
-    //todo broadcast chat message for module spawn?
+    log.info(s"A ${module.ValidFlagType} was constructed in cradle.")
   }
 
   /**
@@ -1279,10 +1462,11 @@ class VanuModuleManager(zone: Zone) extends Actor {
    * @param player player who is responsible for accepting the Vanu module in the new zone (becomes its carrier)
    */
   private def newModuleInZone(module: VanuModule, player: Player): Unit = {
-    if ((module.Charged.value || (module.Owner.Zone eq zone)) && canHaveMoreRoamingModulesInZone) {
+    if ((module.Charged.value || (module.Owner.Zone eq zone)) && canHaveMoreRoamingModulesInZone(player.Name)) {
       TaskWorkflow.execute(VanuModuleRegistrationBeforeTask(zone, module, onEntryBehavior))
     } else if (module.Carrier.contains(player)) {
       //module does not enter zone
+      log.info(s"Player ${player.Name} attempted to add a new module to zone ${zone.id} but it was not allowed.")
       module.Carrier = None
       player.Carrying = None
       VanuModuleNode.ThatSpawnedThis(module).ClearModule()
@@ -1304,7 +1488,6 @@ class VanuModuleManager(zone: Zone) extends Actor {
     val zoneid = thisZone.id
     val events = thisZone.LocalEvents
     val flagGuid = module.GUID
-    lazy val flagCreationPacketMsg = MessageEnvelope(zoneid, SendResponse(OCM.apply(module)))
     if (module.Continent.equals("spawnCavern")) {
       module.SetRoamingTime(durationTime = 900000L) //ms; or, 15 minutes
     }
@@ -1313,14 +1496,17 @@ class VanuModuleManager(zone: Zone) extends Actor {
     module.Carrier
       .map { carrier =>
         if (succeedAtRiskyAction(module)) {
+          log.debug(s"The player ${carrier.Name} has transported a ${module.DisplayFlagType} into zone ${zone.id}.")
           val flagCategory = module.ValidFlagType.category
           val flagNewPosition = carrier.Position + FlagHoverHeight
           module.Carrier = Some(carrier)
           carrier.Carrying = Some(flagCategory)
           module.Position = flagNewPosition
           events ! BundledEnvelope(
-            flagCreationPacketMsg,
-            MessageEnvelope(zoneid, SendResponse(ObjectAttachMessage(carrier.GUID, flagGuid, Player.SpecialCarrySlot))),
+            MessageEnvelope(zone.id, SendResponse(
+              CreateModulePacket(module),
+              ObjectAttachMessage(carrier.GUID, module.GUID, Player.SpecialCarrySlot)
+            )),
             MessageEnvelope(carrier.Name, LocalAction.PlayerCollectsFlag(flagCategory, flagGuid))
           )
           Some(carrier)
@@ -1329,9 +1515,10 @@ class VanuModuleManager(zone: Zone) extends Actor {
         }
       }
       .getOrElse {
+        log.debug(s"A ${module.DisplayFlagType} has been transported into zone ${zone.id}.")
         events ! BundledEnvelope(
           MessageEnvelope(zoneid, LocalAction.TriggerSound(TriggeredSound.LLUMaterialize, module.Position, 15, volume = 0.8f)),
-          flagCreationPacketMsg
+          MessageEnvelope(zoneid, SendResponse(OCM.apply(module)))
         )
       }
   }
@@ -1404,6 +1591,7 @@ class VanuModuleManager(zone: Zone) extends Actor {
    * @param module Vanu module being deconstructed
    */
   private def tryDespawnModuleInstalledInNode(cradle: VanuModuleNode, module: VanuModule): Unit = {
+    log.debug(s"Module #${module.GUID.guid} installed in cradle #${cradle.GUID.guid} has been deconstructed.")
     val cradleOwner = cradle.Owner
     cradle.captureFlag = None
     cradleOwner.Actor ! BuildingActor.AmenityStateChange(cradle)
@@ -1425,6 +1613,7 @@ class VanuModuleManager(zone: Zone) extends Actor {
         module.Position = carrier.Position + FlagHoverHeight
         carrier.Zone.AvatarEvents ! MessageEnvelope(carrier.Name, LocalAction.PlayerDropsFlag(module.GUID))
       case None => ()
+        log.debug(s"Module #${module.GUID.guid} has been deconstructed.")
     }
     tryDespawnModule(module)
   }
@@ -1440,8 +1629,8 @@ class VanuModuleManager(zone: Zone) extends Actor {
     val zone = module.Zone
     val zoneid = zone.id
     untrackModule(module)
-    module.SetRoamingTime(Long.MaxValue)
-    module.SetExpirationTime(Long.MaxValue)
+    module.SetRoamingTime(VanuModule.TimerOff)
+    module.SetExpirationTime(VanuModule.TimerOff)
     if (module.Destroyed) {
       zone.LocalEvents ! MessageEnvelope(zoneid, ObjectDelete(module.GUID))
     } else {

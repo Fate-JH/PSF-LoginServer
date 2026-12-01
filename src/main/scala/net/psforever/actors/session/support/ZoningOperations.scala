@@ -854,7 +854,7 @@ class ZoningOperations(
   }
 
   def handleRecall(): Unit = {
-    if (player.Carrying.contains(FlagCategory.CaptureFlag)) {
+    if (player.Carrying.nonEmpty) {
       CancelZoningProcessWithDescriptiveReason("cancel")
     }
     else {
@@ -875,7 +875,7 @@ class ZoningOperations(
   }
 
   def handleInstantAction(): Unit = {
-    if (player.Carrying.contains(FlagCategory.CaptureFlag)) {
+    if (player.Carrying.nonEmpty) {
       CancelZoningProcessWithDescriptiveReason("cancel")
     }
     else {
@@ -888,7 +888,7 @@ class ZoningOperations(
   }
 
   def handleQuit(): Unit = {
-    if (player.Carrying.contains(FlagCategory.CaptureFlag)) {
+    if (player.Carrying.nonEmpty) {
       CancelZoningProcessWithDescriptiveReason("cancel")
     }
     else {
