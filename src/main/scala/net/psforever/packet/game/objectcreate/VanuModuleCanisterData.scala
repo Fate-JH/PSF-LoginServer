@@ -8,18 +8,30 @@ import scodec.{Codec, TransformSyntax}
 
 final case class VanuModuleCanisterData(
                                          data: CommonFieldDataWithPlacement,
-                                         unk: Long,
-                                         module_type: VanuModuleType
+                                         unk1: Long,
+                                         module_type: VanuModuleType,
+                                         unk2: Long,
+                                         unk3: Boolean,
+                                         unk4: Boolean,
+                                         unk5: Boolean,
+                                         unk6: Long,
+                                         roaming_time: Long
                                        ) extends ConstructorData {
   override def bitsize: Long = {
-    36L + data.bitsize
+    135L + data.bitsize
   }
 }
 
 object VanuModuleCanisterData extends Marshallable[VanuModuleCanisterData] {
   implicit val codec: Codec[VanuModuleCanisterData] = (
     ("data" | CommonFieldDataWithPlacement.codec) ::
-      ("unk" | uint32L) ::
-      ("module_type" | VanuModuleType.codec)
+      ("unk1" | uint32L) ::
+      ("module_type" | VanuModuleType.codec) ::
+      ("unk2" | uint32L) ::
+      ("unk3" | bool) ::
+      ("unk4" | bool) ::
+      ("unk5" | bool) ::
+      ("unk6" | uint32L) ::
+      ("roaming_time" | uint32L)
     ).as[VanuModuleCanisterData]
 }

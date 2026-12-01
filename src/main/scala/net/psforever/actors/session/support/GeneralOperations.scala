@@ -1451,10 +1451,15 @@ class GeneralOperations(
         sendUseGeneralEntityMessage(obj, item)
       case None if player.Faction == obj.Faction =>
         //deconstruction
-        sessionLogic.zoning.CancelZoningProcessWithDescriptiveReason("cancel_use")
-        sessionLogic.actionsToCancel()
-        sessionLogic.terminals.CancelAllProximityUnits()
-        sessionLogic.zoning.spawn.startDeconstructing(obj)
+        player.Carrying match {
+          case Some(flag) =>
+            sendResponse(ChatMsg(ChatMessageType.UNK_227, s"@NoDeconstructWith${flag.description}"))
+          case None =>
+            sessionLogic.zoning.CancelZoningProcessWithDescriptiveReason("cancel_use")
+            sessionLogic.actionsToCancel()
+            sessionLogic.terminals.CancelAllProximityUnits()
+            sessionLogic.zoning.spawn.startDeconstructing(obj)
+        }
       case _ => ()
     }
   }
@@ -1465,26 +1470,28 @@ class GeneralOperations(
                                   msg: UseItemMessage,
                                   useTelepadFunc: (Vehicle, InternalTelepad, TelepadDeployable, PlanetSideGameObject with TelepadLike, PlanetSideGameObject with TelepadLike) => Unit
                                 ): Unit = {
-    if (equipment.isEmpty) {
-      (continent.GUID(obj.Router) match {
-        case Some(vehicle: Vehicle) => Some((vehicle, vehicle.Utility(UtilityType.internal_router_telepad_deployable)))
-        case Some(vehicle) => Some(vehicle, None)
-        case None => None
-      }) match {
-        case Some((vehicle: Vehicle, Some(util: Utility.InternalTelepad))) =>
-          sessionLogic.zoning.CancelZoningProcessWithDescriptiveReason("cancel")
-          player.WhichSide = vehicle.WhichSide
-          useTelepadFunc(vehicle, util, obj, obj, util)
-        case Some((vehicle: Vehicle, None)) =>
-          log.error(
-            s"telepad@${msg.object_guid.guid} is not linked to a router - ${vehicle.Definition.Name}"
-          )
-        case Some((o, _)) =>
-          log.error(
-            s"telepad@${msg.object_guid.guid} is linked to wrong kind of object - ${o.Definition.Name}, ${obj.Router}"
-          )
-          obj.Actor ! Deployable.Deconstruct()
-        case _ => ()
+    if (checkForNoTeleportReasons()) {
+      if (equipment.isEmpty) {
+        (continent.GUID(obj.Router) match {
+          case Some(vehicle: Vehicle) => Some((vehicle, vehicle.Utility(UtilityType.internal_router_telepad_deployable)))
+          case Some(vehicle) => Some(vehicle, None)
+          case None => None
+        }) match {
+          case Some((vehicle: Vehicle, Some(util: Utility.InternalTelepad))) =>
+            sessionLogic.zoning.CancelZoningProcessWithDescriptiveReason("cancel")
+            player.WhichSide = vehicle.WhichSide
+            useTelepadFunc(vehicle, util, obj, obj, util)
+          case Some((vehicle: Vehicle, None)) =>
+            log.error(
+              s"telepad@${msg.object_guid.guid} is not linked to a router - ${vehicle.Definition.Name}"
+            )
+          case Some((o, _)) =>
+            log.error(
+              s"telepad@${msg.object_guid.guid} is linked to wrong kind of object - ${o.Definition.Name}, ${obj.Router}"
+            )
+            obj.Actor ! Deployable.Deconstruct()
+          case _ => ()
+        }
       }
     }
   }
@@ -1494,16 +1501,34 @@ class GeneralOperations(
                                 msg: UseItemMessage,
                                 useTelepadFunc: (Vehicle, InternalTelepad, TelepadDeployable, PlanetSideGameObject with TelepadLike, PlanetSideGameObject with TelepadLike) => Unit
                               ): Unit = {
-    continent.GUID(obj.Telepad) match {
-      case Some(pad: TelepadDeployable) =>
-        player.WhichSide = pad.WhichSide
-        useTelepadFunc(obj.Owner.asInstanceOf[Vehicle], obj, pad, obj, pad)
-      case Some(o) =>
-        log.error(
-          s"internal telepad@${msg.object_guid.guid} is not linked to a remote telepad - ${o.Definition.Name}@${o.GUID.guid}"
-        )
-      case None => ()
+    if (checkForNoTeleportReasons()) {
+      continent.GUID(obj.Telepad) match {
+        case Some(pad: TelepadDeployable) =>
+          player.WhichSide = pad.WhichSide
+          useTelepadFunc(obj.Owner.asInstanceOf[Vehicle], obj, pad, obj, pad)
+        case Some(o) =>
+          log.error(
+            s"internal telepad@${msg.object_guid.guid} is not linked to a remote telepad - ${o.Definition.Name}@${o.GUID.guid}"
+          )
+        case None => ()
+      }
     }
+  }
+
+  private def checkForNoTeleportReasons(): Boolean = {
+    //also: @NoTeleport_StasisBox for Vanu module
+    player.Carrying
+      .collect {
+        case out @ FlagCategory.CaptureFlag =>
+          sendResponse(ChatMsg(ChatMessageType.UNK_227, "@NoTeleport_LLU"))
+          out
+        case out @ FlagCategory.RabbitBall =>
+          sendResponse(ChatMsg(ChatMessageType.UNK_227, "@NoTeleport_Generic"))
+          out
+        case flag =>
+          sendResponse(ChatMsg(ChatMessageType.UNK_227, s"@NoTeleport_${flag.description}"))
+          flag
+      }.nonEmpty
   }
 
   /**
@@ -1656,9 +1681,18 @@ class GeneralOperations(
         lastEntityInteractedWith = Some(obj.GUID)
         continent.LocalEvents ! VanuModuleEnvelope(VanuModuleManager.PickupModuleFromCradle(socket, player))
       case Some(guid) if !lastEntityInteractedWith.contains(guid) =>
-        log.warn(
-          s"${player.Faction} player ${player.Name} tried to pick up a ${obj.Faction} vanu module, but their special slot already contains ${continent.GUID(guid)}"
-        )
+        //also: @ReceptacleHasCaptureFlag
+        player.Carrying
+          .collect {
+            case FlagCategory.VanuModule => (FlagCategory.VanuModule, "@ReceptacleAlreadyHaveModule") //also: @VMNoPickupHaveVortexModule
+            case flag => (flag, s"@VMNoPickupHave${flag.value}")
+          }
+          .foreach { case (typeOfThing, noPickupMessage) =>
+            log.warn(
+              s"${player.Faction} player ${player.Name} tried to pick up a ${socket.Faction} vanu module, but they are already carrying $typeOfThing"
+            )
+            sendResponse(ChatMsg(ChatMessageType.UNK_227, noPickupMessage))
+          }
       case _ =>
         () // Ignore duplicate pickup requests
     }

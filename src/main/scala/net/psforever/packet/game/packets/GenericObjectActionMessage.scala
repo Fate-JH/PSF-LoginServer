@@ -38,6 +38,7 @@ import shapeless.{::, HNil}
   *             30 - Activates the telepad deployable (also used on the router's internal telepad)<br/>
   *             31 - Animation during router teleportation (source)<br/>
   *             32 - Animation during router teleportation (destination)<br/>
+  *             33 - Vanu module timers?<br />
   *             34 - Time until item can be used ?????<br/>
   *             38 - for BFR's, enable a disabled arm weapon<br>
   *             39 - for BFR's, disable an enabled arm weapon<br>
