@@ -169,6 +169,7 @@ import scodec.{Attempt, Codec}
   * `64 - ????? related to using router telepads`
   * `67 - Enables base shields (from cavern module/lock)`<br>
   * `73 - "You are locked into the Core Beam. Charging your Module now.". Value is 1 to active`<br>
+  * `76 - on Vanu modules, for the timer UI, remove the description "non-powered". 1 = off, 0 = ?`<br>
   * `77 - Cavern Facility Captures. Value is the number of captures`<br>
   * `78 - Cavern Kills. Value is the number of kills`<br>
   * `106 - Avatar Cosmetics`<br>

@@ -9,10 +9,11 @@ import net.psforever.objects.ce.Deployable
 import net.psforever.objects.serverobject.doors.Door
 import net.psforever.objects.vehicles.MountableWeapons
 import net.psforever.objects.{BoomerDeployable, Default, ExplosiveDeployable, TelepadDeployable, Tool, TurretDeployable}
-import net.psforever.packet.game.packets.{ChatMsg, DeployableObjectsInfoMessage, GenericActionMessage, GenericObjectActionMessage, GenericObjectStateMsg, HackMessage, HackState, HackState1, InventoryStateMessage, ObjectAttachMessage, ObjectDeleteMessage, ObjectDetachMessage, OrbitalShuttleTimeMsg, PadAndShuttlePair, PlanetsideAttributeMessage, ProximityTerminalUseMessage, TriggerEffectMessage, TriggerSoundMessage, VehicleStateMessage}
+import net.psforever.packet.game.packets.{ChatMsg, DeployableObjectsInfoMessage, GenericActionMessage, GenericObjectActionMessage, GenericObjectStateMsg, HackMessage, HackState, HackState1, InventoryStateMessage, ModuleInfo, ObjectAttachMessage, ObjectDeleteMessage, ObjectDetachMessage, OrbitalShuttleTimeMsg, PadAndShuttlePair, PlanetsideAttributeMessage, ProximityTerminalUseMessage, TriggerEffectMessage, TriggerSoundMessage, VanuModuleUpdateMessage, VehicleStateMessage}
 import net.psforever.services.base.message.SendResponse
 import net.psforever.services.{InterstellarClusterService, Service}
 import net.psforever.services.local.LocalAction
+import net.psforever.services.local.support.VanuModuleUpdate
 import net.psforever.types.{ChatMessageType, SpawnGroup}
 
 object LocalHandlerLogic {
@@ -245,6 +246,15 @@ class LocalHandlerLogic(val ops: SessionLocalHandlers, implicit val context: Act
           token = sessionLogic.zoning.nextSpawnPointToken()
         )
       }
+
+    case VanuModuleUpdate(toZone, moduleInfo) =>
+      val playerFaction = player.Faction
+      sendResponse(VanuModuleUpdateMessage(
+        toZone,
+        moduleInfo.map { case (icon, colorLogic, time, pos) =>
+          ModuleInfo(icon, colorLogic.ForFaction(playerFaction), time, pos)
+        }.toList
+      ))
   }
 
   /* support functions */
