@@ -48,8 +48,8 @@ class VanuModuleUpdateMessageTest  extends Specification {
 
   "encode (info)" in {
     val msg = VanuModuleUpdateMessage(2, List(
-      ModuleInfo(ModuleIcon.NonPowered, pulseGreen = true, u3 = 0L, Vector3(2048, 2048, 0)),
-      ModuleInfo(ModuleIcon.Weapon, pulseGreen = false, u3 = 0L, Vector3(4098, 1024, 0))
+      ModuleInfo(ModuleIcon.NonPowered, ModuleIconPulseColor.Green, u3 = 0L, Vector3(2048, 2048, 0)),
+      ModuleInfo(ModuleIcon.Weapon, ModuleIconPulseColor.Red, u3 = 0L, Vector3(4098, 1024, 0))
     ))
     val pkt = PacketCoding.encodePacket(msg).require.toByteVector
 

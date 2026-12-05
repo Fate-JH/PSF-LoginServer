@@ -6,12 +6,18 @@ import net.psforever.objects.serverobject.flag.base.{CarriableFlag, FlagSocket, 
 import net.psforever.objects.serverobject.structures.{AmenityOwner, Building}
 import net.psforever.objects.serverobject.terminals.capture.CaptureTerminalAware
 import net.psforever.objects.zones.ZoneAware
-import net.psforever.types.Vector3
+import net.psforever.types.{PlanetSideEmpire, Vector3}
 
 class VanuModuleNode(tDef: FlagSocketDefinition)
   extends FlagSocket
     with CaptureTerminalAware
     with ZoneAware {
+
+  override def Faction_=(fac: PlanetSideEmpire.Value): PlanetSideEmpire.Value = {
+    val out = super.Faction_=(fac)
+    captureFlag.foreach(_.Faction = out)
+    out
+  }
 
   def ValidFlagType: CarriableFlag = Definition.ValidFlagType
 
@@ -37,7 +43,7 @@ object VanuModuleNode {
 
     def hasModuleInstalled: Boolean
 
-    def GetSpawner: Option[VanuModuleNode]
+    def GetCradle: Option[VanuModuleNode]
   }
 
   case class WithModuleInstalled(node: VanuModuleNode, module: VanuModule) extends FoundModuleCradle {
@@ -53,7 +59,7 @@ object VanuModuleNode {
 
     def hasModuleInstalled: Boolean = node.captureFlag.nonEmpty
 
-    def GetSpawner: Option[VanuModuleNode] = Some(node)
+    def GetCradle: Option[VanuModuleNode] = Some(node)
   }
 
   case class WithDifferentModuleInstalled(node: VanuModuleNode) extends FoundModuleCradle {
@@ -61,7 +67,7 @@ object VanuModuleNode {
 
     def hasModuleInstalled: Boolean = false
 
-    def GetSpawner: Option[VanuModuleNode] = Some(node)
+    def GetCradle: Option[VanuModuleNode] = Some(node)
   }
 
   case class WithoutModuleInstalled(node: VanuModuleNode) extends FoundModuleCradle {
@@ -69,7 +75,7 @@ object VanuModuleNode {
 
     def hasModuleInstalled: Boolean = false
 
-    def GetSpawner: Option[VanuModuleNode] = Some(node)
+    def GetCradle: Option[VanuModuleNode] = Some(node)
   }
 
   case object CradleNotFound extends FoundModuleCradle {
@@ -77,7 +83,7 @@ object VanuModuleNode {
 
     def hasModuleInstalled: Boolean = false
 
-    def GetSpawner: Option[VanuModuleNode] = None
+    def GetCradle: Option[VanuModuleNode] = None
   }
 
   /**

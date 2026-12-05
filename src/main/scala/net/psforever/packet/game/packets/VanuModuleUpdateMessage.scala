@@ -12,6 +12,14 @@ import scodec.bits.BitVector
 import scodec.codecs._
 import shapeless.{::, HNil}
 
+/**
+ * Part of the style of an icon for Vanu modules.
+ * Icons flash two colors: [A] the type of the icon and [B] the status of a represented entity.
+ * All Vanu modules look like Vanu modules so this difference is the color [A] that represents the type of module.<br>
+ * The types after `Pain` repeat previous entries
+ * until unexpectedly three slightly larger icons of the empire logos become visible.
+ * They also flash [B] the status of a represented entity.
+ */
 sealed abstract class ModuleIcon(val value: Int) extends IntEnumEntry
 
 object ModuleIcon extends IntEnum[ModuleIcon] {
@@ -33,23 +41,26 @@ object ModuleIcon extends IntEnum[ModuleIcon] {
 }
 
 /**
- * Whether the vanu module icon on the continental map alternates red or green in between displays of it's distinguishing color.
- * There are four values - 0 to 3 - but 3 is the only green color and all of the other values result in red.
- * @param value charge state as an integer value
+ * Part of the style of an icon for Vanu modules.
+ * Icons flash two colors: [A] the type of the icon and [B] the status of a represented entity.
+ * All Vanu modules look like Vanu modules so this difference is the color [B] that represents the status of a represented entity.
+ * Status, in this case, is mainly about carriage.
+ * `Black` means dropped on the ground.
+ * `Green` means being carried by a friendly (relative).
+ * `Red` means being carried by an enemy (relative).
  */
 sealed abstract class ModuleIconPulseColor(val value: Int) extends IntEnumEntry
 
 object ModuleIconPulseColor extends IntEnum[ModuleIconPulseColor] {
   val values: IndexedSeq[ModuleIconPulseColor] = findValues
 
-  /** Red module */
   case object Red extends ModuleIconPulseColor(value = 0)
-  /** Green module */
-  case object Green extends ModuleIconPulseColor(value = 3)
+  case object Green extends ModuleIconPulseColor(value = 2)
+  case object Black extends ModuleIconPulseColor(value = 3)
 
   implicit val codec: Codec[ModuleIconPulseColor] = uint2.xmap(
     {
-      case 3 => Green
+      case 3 => Black
       case _ => Red
     },
     state => state.value
@@ -67,24 +78,25 @@ object ModuleIconPulseColor extends IntEnum[ModuleIconPulseColor] {
  * @param u5 na
  * @param pos_xy na
  */
-final case class ModuleInfo(module_type: ModuleIcon, pulse: ModuleIconPulseColor, u3: Long, u4: Boolean, u5: Boolean, pos_xy: Vector3)
+final case class ModuleInfo(
+                             module_type: ModuleIcon,
+                             pulse: ModuleIconPulseColor,
+                             u3: Long,
+                             u4: Boolean,
+                             u5: Boolean,
+                             pos_xy: Vector3
+                           )
 
 object ModuleInfo {
-  def apply(module_type: ModuleIcon, pulseGreen: Boolean, u3: Long, pos_xy: Vector3): ModuleInfo = {
-    val intCharge: ModuleIconPulseColor = if (pulseGreen) ModuleIconPulseColor.Green else ModuleIconPulseColor.Red
-    ModuleInfo(module_type, intCharge, u3, u4 = false, u5 = false, pos_xy)
+  def apply(module_type: ModuleIcon, pulseColor: ModuleIconPulseColor, u3: Long, pos_xy: Vector3): ModuleInfo = {
+    ModuleInfo(module_type, pulseColor, u3, u4 = false, u5 = false, pos_xy)
   }
 
-  def apply(moduleType: VanuModuleType, pulseGreen: Boolean, u3: Long, pos_xy: Vector3): ModuleInfo = {
-    val intCharge: ModuleIconPulseColor = if (pulseGreen) ModuleIconPulseColor.Green else ModuleIconPulseColor.Red
-    ModuleInfo(IconForModule(moduleType), intCharge, u3, u4 = false, u5 = false, pos_xy)
-  }
-
-  def apply(moduleType: CarriableFlag, pulseGreen: Boolean, u3: Long, pos_xy: Vector3): ModuleInfo = {
-    val intCharge: ModuleIconPulseColor = if (pulseGreen) ModuleIconPulseColor.Green else ModuleIconPulseColor.Red
-    ModuleInfo(IconForModule(moduleType), intCharge, u3, u4 = false, u5 = false, pos_xy)
-  }
-
+  /**
+   * If given [[VanuModuleType]] data, return the type of the icon for the associated Vanu module.
+   * @param moduleType flag data
+   * @return type of the Vanu module icon, or `ModuleIcon.NonPowered` for default
+   */
   def IconForModule(moduleType: VanuModuleType): ModuleIcon = {
     moduleType match {
       case VanuModuleType.NonPowered => ModuleIcon.NonPowered
@@ -98,9 +110,14 @@ object ModuleInfo {
     }
   }
 
-  def IconForModule(moduleType: CarriableFlag): ModuleIcon = {
-    moduleType match {
-      case flag: CarriableModule => IconForModule(flag.module)
+  /**
+   * If given [[CarriableFlag]] data, return the type of the icon for the associated Vanu module.
+   * @param flagType flag data
+   * @return type of the Vanu module icon, or `ModuleIcon.NonPowered` for default
+   */
+  def IconForModule(flagType: CarriableFlag): ModuleIcon = {
+    flagType match {
+      case typeOfModule: CarriableModule => IconForModule(typeOfModule.module)
       case _ => ModuleIcon.NonPowered
     }
   }
@@ -121,6 +138,8 @@ case class VanuModuleUpdateMessage(
 }
 
 object VanuModuleUpdateMessage extends Marshallable[VanuModuleUpdateMessage] {
+  final val MaximumNumberOfIcons: Int = 63
+
   private val moduleInfoCodec: Codec[ModuleInfo] = (
     ("module_type" | ModuleIcon.codec) ::
       ("pulse" | ModuleIconPulseColor.codec) ::

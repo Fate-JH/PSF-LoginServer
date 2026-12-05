@@ -97,7 +97,9 @@ class GalaxyHandlerLogic(val ops: SessionGalaxyHandlers, implicit val context: A
       val playerFaction = player.Faction
       sendResponse(VanuModuleUpdateMessage(
         toZone,
-        moduleInfo.map { case (icon, faction, time, pos) => ModuleInfo(icon, faction == playerFaction, time, pos) }.toList
+        moduleInfo.map { case (icon, colorLogic, time, pos) =>
+          ModuleInfo(icon, colorLogic.ForFaction(playerFaction), time, pos)
+        }.toList
       ))
   }
 }
