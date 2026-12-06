@@ -55,7 +55,7 @@ object GenericResponseEnvelope {
   def apply(_stamp: EventSystemStamp, _channel: String, _filter: PlanetSideGUID, _reply: EventResponse): GenericResponseEnvelope = {
     new GenericResponseEnvelope {
       def channel: String = _channel
-      def filter: PlanetSideGUID = _filter
+      def filter: Set[PlanetSideGUID] = Set(_filter)
       def reply: EventResponse = _reply
       def stamp: EventSystemStamp = _stamp
     }
@@ -66,7 +66,7 @@ object GenericResponseEnvelope {
    * @param obj response envelope
    * @return a tuple containing the channel, filter, and reply message
    */
-  def unapply(obj: GenericResponseEnvelope): Option[(String, PlanetSideGUID, EventResponse)] = {
+  def unapply(obj: GenericResponseEnvelope): Option[(String, Set[PlanetSideGUID], EventResponse)] = {
     Some((obj.channel, obj.filter, obj.reply))
   }
 }

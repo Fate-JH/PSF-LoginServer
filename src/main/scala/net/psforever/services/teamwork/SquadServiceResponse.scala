@@ -2,20 +2,19 @@
 package net.psforever.services.teamwork
 
 import akka.actor.ActorRef
-import net.psforever.objects.Default
 import net.psforever.objects.avatar.Certification
 import net.psforever.objects.teamwork.Squad
 import net.psforever.packet.game.packets.{SquadDetail, SquadInfo, WaypointEventAction, WaypointInfo}
 import net.psforever.services.base.message.EventResponse
 import net.psforever.types.{ChatMessageType, PlanetSideGUID, SquadResponseType, SquadWaypoint}
 import net.psforever.services.base.EventSystemStamp
-import net.psforever.services.base.envelope.GenericResponseEnvelope
+import net.psforever.services.base.envelope.{AllEnvelopes, GenericResponseEnvelope}
 
 case object SquadStamp extends EventSystemStamp
 
 final case class SquadServiceResponse(channel: String, exclude: Iterable[Long], reply: SquadResponse.Response)
      extends EventResponse with GenericResponseEnvelope {
-  def filter: PlanetSideGUID = Default.GUID0
+  def filter: Set[PlanetSideGUID] = AllEnvelopes.DefaultFilterSet
 
   def stamp: EventSystemStamp = SquadStamp
 }

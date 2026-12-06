@@ -3,7 +3,7 @@ package net.psforever.services.base
 
 import akka.actor.Cancellable
 import net.psforever.objects.Default
-import net.psforever.services.base.envelope.{BundledEnvelope, GenericMessageEnvelope, GenericResponseEnvelope, MessageEnvelope, MessageTransformationBehavior}
+import net.psforever.services.base.envelope.{AllEnvelopes, BundledEnvelope, GenericMessageEnvelope, GenericResponseEnvelope, MessageEnvelope, MessageTransformationBehavior}
 import net.psforever.services.base.message.EventMessage
 import net.psforever.types.PlanetSideGUID
 import net.psforever.util.Config
@@ -32,13 +32,22 @@ trait CachedGenericEventEnvelope
 final case class CachedEnvelope(
                                  guid: PlanetSideGUID,
                                  channel: String,
-                                 filter: PlanetSideGUID,
+                                 filter: Set[PlanetSideGUID],
                                  msg: EventMessage
                                ) extends CachedGenericEventEnvelope {
   assert(guid != Default.GUID0, "can not cache message under default GUID")
 }
 
 object CachedEnvelope {
+  def apply(
+             guid: PlanetSideGUID,
+             channel: String,
+             filter: PlanetSideGUID,
+             msg: EventMessage
+           ): CachedEnvelope = {
+    CachedEnvelope(guid, channel, Set(filter), msg)
+  }
+
   /**
    * If the filter is specified, but not the cache target, treat the filter like the cache target.
    * Treat invalid values as a reason to downgrade from a cached message envelope to a traditional message envelope.
@@ -51,7 +60,7 @@ object CachedEnvelope {
   def apply(channel: String, filter: PlanetSideGUID, msg: EventMessage): GenericMessageEnvelope = {
     if (filter == Default.GUID0) {
       org.log4s.getLogger("CachedEnvelope").warn("(1) cached message envelope downgraded to normal message envelope")
-      MessageEnvelope(channel, filter, msg)
+      MessageEnvelope(channel, Set(filter), msg)
     } else {
       CachedEnvelope(filter, channel, filter, msg)
     }
@@ -70,7 +79,7 @@ object CachedEnvelope {
   def apply(guid: PlanetSideGUID, channel: String, msg: EventMessage): GenericMessageEnvelope = {
     if (guid == Default.GUID0) {
       org.log4s.getLogger("CachedEnvelope").warn("(2) cached message envelope downgraded to normal message envelope")
-      MessageEnvelope(channel, guid, msg)
+      MessageEnvelope(channel, Set(guid), msg)
     } else {
       CachedEnvelope(guid, channel, Default.GUID0, msg)
     }
@@ -89,7 +98,7 @@ private case object FlushCachedMessages extends GenericMessageEnvelope {
   def msg: EventMessage = NoMessage
   def response(stamp: EventSystemStamp): GenericResponseEnvelope = NoResponseEnvelope
   def channel: String = ""
-  def filter: PlanetSideGUID = Default.GUID0
+  def filter: Set[PlanetSideGUID] = AllEnvelopes.DefaultFilterSet
 }
 
 class GenericEventServiceWithCacheAndSupport

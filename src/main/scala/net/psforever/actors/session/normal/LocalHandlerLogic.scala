@@ -147,7 +147,7 @@ class LocalHandlerLogic(val ops: SessionLocalHandlers, implicit val context: Act
       ops.DeconstructDeployable(obj, dguid, pos, obj.Orientation, effect)
 
     case LocalAction.HackClear(targetGuid, unk1, unk2) =>
-      sendResponse(HackMessage(HackState1.Unk0, targetGuid, FilterGuid, progress=0, unk1.toFloat, HackState.HackCleared, unk2))
+      sendResponse(HackMessage(HackState1.Unk0, targetGuid, FilterGuidTarget, progress=0, unk1.toFloat, HackState.HackCleared, unk2))
 
     case LocalAction.HackObject(targetGuid, unk1, unk2) =>
       sessionLogic.general.hackObject(targetGuid, unk1, unk2)
@@ -247,7 +247,7 @@ class LocalHandlerLogic(val ops: SessionLocalHandlers, implicit val context: Act
         )
       }
 
-    case VanuModuleUpdate(toZone, moduleInfo) =>
+    case VanuModuleUpdate(toZone, moduleInfo) if TestFilter(NotSameTargetTest) =>
       val playerFaction = player.Faction
       sendResponse(VanuModuleUpdateMessage(
         toZone,

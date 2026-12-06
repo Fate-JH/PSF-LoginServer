@@ -73,15 +73,15 @@ class VehicleHandlerLogic(val ops: SessionVehicleHandlers, implicit val context:
 
     case VehicleAction.DismountVehicle(bailType, wasKickedByDriver)
       if TestFilter(NotSameTargetTest) =>
-      sendResponse(DismountVehicleMsg(FilterGuid, bailType, wasKickedByDriver))
+      sendResponse(DismountVehicleMsg(FilterGuidTarget, bailType, wasKickedByDriver))
 
     case VehicleAction.MountVehicle(vehicleGuid, seat)
       if TestFilter(NotSameTargetTest) =>
-      sendResponse(ObjectAttachMessage(vehicleGuid, FilterGuid, seat))
+      sendResponse(ObjectAttachMessage(vehicleGuid, FilterGuidTarget, seat))
 
     case VehicleAction.DeployRequest(objectGuid, state, unk1, unk2, pos)
       if TestFilter(NotSameTargetTest) =>
-      sendResponse(DeployRequestMessage(FilterGuid, objectGuid, state, unk1, unk2, pos))
+      sendResponse(DeployRequestMessage(FilterGuidTarget, objectGuid, state, unk1, unk2, pos))
 
     case VehicleAction.EquipmentCreatedInSlot(pkt)
       if TestFilter(NotSameTargetTest) =>
@@ -103,7 +103,7 @@ class VehicleHandlerLogic(val ops: SessionVehicleHandlers, implicit val context:
       if TestFilter(NotSameTargetTest) =>
       //seat number (first field) seems to be correct if passenger is kicked manually by driver
       //but always seems to return 4 if user is kicked by mount permissions changing
-      sendResponse(DismountVehicleMsg(FilterGuid, BailType.Kicked, wasKickedByDriver))
+      sendResponse(DismountVehicleMsg(FilterGuidTarget, BailType.Kicked, wasKickedByDriver))
       continent.GUID(vehicleGuid) match {
         case Some(obj: Vehicle) =>
           sessionLogic.general.unaccessContainer(obj)
@@ -113,7 +113,7 @@ class VehicleHandlerLogic(val ops: SessionVehicleHandlers, implicit val context:
     case VehicleAction.KickPassenger(_, wasKickedByDriver, _) =>
       //seat number (first field) seems to be correct if passenger is kicked manually by driver
       //but always seems to return 4 if user is kicked by mount permissions changing
-      sendResponse(DismountVehicleMsg(FilterGuid, BailType.Kicked, wasKickedByDriver))
+      sendResponse(DismountVehicleMsg(FilterGuidTarget, BailType.Kicked, wasKickedByDriver))
 
     case VehicleAction.InventoryState2(objGuid, parentGuid, value)
       if TestFilter(NotSameTargetTest) =>
