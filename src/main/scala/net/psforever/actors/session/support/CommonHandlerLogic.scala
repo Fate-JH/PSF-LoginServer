@@ -49,7 +49,7 @@ class CommonHandlerLogic(val sessionLogic: SessionData, implicit val context: Ac
 
     case HintsAtAttacker(sourceGuid)
       if TestFilter(() => { player.isAlive }) =>
-      sendResponse(HitHint(sourceGuid, FilterGuid))
+      sendResponse(HitHint(sourceGuid, FilterGuidTarget))
       sessionLogic.zoning.CancelZoningProcessWithDescriptiveReason("cancel_dmg")
 
     case SetEmpire(objectGuid, faction)
@@ -57,7 +57,7 @@ class CommonHandlerLogic(val sessionLogic: SessionData, implicit val context: Ac
       sendResponse(SetEmpireMessage(objectGuid, faction))
 
     case ConcealPlayer(_) =>
-      sendResponse(GenericObjectActionMessage(FilterGuid, code=9))
+      sendResponse(GenericObjectActionMessage(FilterGuidTarget, code=9))
 
     case SendResponse(msgs) =>
       msgs.foreach(sendResponse)

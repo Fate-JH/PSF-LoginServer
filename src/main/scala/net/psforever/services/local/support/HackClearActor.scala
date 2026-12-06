@@ -26,9 +26,15 @@ case object HackClearSupport
   }
 }
 
+object HackEntityEnvelope {
+  def apply(channel: String, filter: PlanetSideGUID, msg: IsAHackMessage, supportMessage: Any): HackEntityEnvelope = {
+    new HackEntityEnvelope(channel, Set(filter), msg, supportMessage)
+  }
+}
+
 final case class HackEntityEnvelope(
                                      channel: String,
-                                     filter: PlanetSideGUID,
+                                     filter: Set[PlanetSideGUID],
                                      msg: IsAHackMessage,
                                      supportMessage: Any
                                    ) extends GenericSupportEnvelope {
@@ -89,7 +95,7 @@ class HackClearActor() extends Actor {
 
     case HackClearActor.ObjectIsResecured(target) =>
       hackedObjects.find { _.target == target } match {
-        case Some(HackClearActor.HackEntry(target, zone, unk1, unk2, _, _)) =>
+        case Some(HackClearActor.HackEntry(target, zone, _, _, _, _)) =>
           hackedObjects = hackedObjects.filterNot(x => x.target == target)
           target.Actor ! CommonMessages.ClearHack()
           zone.LocalEvents ! MessageEnvelope(zone.id, LocalAction.HackClear(target.GUID, 3212836864L, HackState7.Unk8))

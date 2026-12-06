@@ -1,7 +1,6 @@
 // Copyright (c) 2026 PSForever
 package net.psforever.services.base.envelope
 
-import net.psforever.objects.Default
 import net.psforever.services.base.EventSystemStamp
 import net.psforever.services.base.message.{EventMessage, EventResponse}
 import net.psforever.types.PlanetSideGUID
@@ -52,14 +51,17 @@ trait MessageTransformationBehavior
 
 object MessageEnvelope {
   def apply(msg: EventMessage): MessageEnvelope =
-    MessageEnvelope("", Default.GUID0, msg)
+    new MessageEnvelope(channel = "", AllEnvelopes.DefaultFilterSet, msg)
 
   def apply(channel: String, msg: EventMessage): MessageEnvelope =
-    MessageEnvelope(channel, Default.GUID0, msg)
+    new MessageEnvelope(channel, AllEnvelopes.DefaultFilterSet, msg)
+
+  def apply(channel: String, filter: PlanetSideGUID, msg: EventMessage): MessageEnvelope =
+    new MessageEnvelope(channel, Set(filter), msg)
 }
 
 /**
  * A proper event system envelope.
  */
-case class MessageEnvelope(channel: String, filter: PlanetSideGUID, msg: EventMessage)
+case class MessageEnvelope(channel: String, filter: Set[PlanetSideGUID], msg: EventMessage)
   extends MessageTransformationBehavior

@@ -22,7 +22,7 @@ object GenericMessageEnvelope {
    * @param obj response envelope
    * @return a tuple containing the channel, filter, and reply message
    */
-  def unapply(obj: GenericMessageEnvelope): Option[(String, PlanetSideGUID, EventMessage)] = {
+  def unapply(obj: GenericMessageEnvelope): Option[(String, Set[PlanetSideGUID], EventMessage)] = {
     Some((obj.channel, obj.filter, obj.msg))
   }
 }

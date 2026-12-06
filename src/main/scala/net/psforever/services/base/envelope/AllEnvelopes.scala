@@ -1,7 +1,12 @@
 // Copyright (c) 2026 PSForever
 package net.psforever.services.base.envelope
 
+import net.psforever.objects.Default
 import net.psforever.types.PlanetSideGUID
+
+object AllEnvelopes {
+  final val DefaultFilterSet: Set[PlanetSideGUID] = Set(Default.GUID0)
+}
 
 /**
  * Base of all envelope classes.
@@ -10,8 +15,8 @@ import net.psforever.types.PlanetSideGUID
 trait AllEnvelopes {
   /** set of subscribers on an event system bus that the envelope should reach */
   def channel: String
-  /** specific subscriber endpoint to be excluded (the subscriber should filter themselves upon receipt) */
-  def filter: PlanetSideGUID
+  /** specific subscriber endpoints to be excluded (the subscriber should filter themselves upon receipt) */
+  def filter: Set[PlanetSideGUID]
 
   val time: Long = System.currentTimeMillis()
 }

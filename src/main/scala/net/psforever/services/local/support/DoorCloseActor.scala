@@ -6,7 +6,7 @@ import net.psforever.objects.{Default, Doors}
 import net.psforever.objects.serverobject.doors.Door
 import net.psforever.objects.zones.Zone
 import net.psforever.services.base.{EventServiceSupport, GenericSupportEnvelope}
-import net.psforever.services.base.envelope.{BundledEnvelope, MessageEnvelope}
+import net.psforever.services.base.envelope.{AllEnvelopes, BundledEnvelope, MessageEnvelope}
 import net.psforever.services.local.LocalAction.IsADoorMessage
 import net.psforever.services.local.LocalAction
 import net.psforever.types.PlanetSideGUID
@@ -27,7 +27,7 @@ final case class DoorMessage(
                               msg: IsADoorMessage,
                               supportMessage: Any
                             ) extends GenericSupportEnvelope {
-  def filter: PlanetSideGUID = Default.GUID0
+  def filter: Set[PlanetSideGUID] = AllEnvelopes.DefaultFilterSet
   def supportLabel: String = "doorCloser"
 }
 

@@ -23,7 +23,7 @@ case object CorpseRemovalSupport
 
 final case class ReleaseEnvelope(
                                   channel: String,
-                                  filter: PlanetSideGUID,
+                                  filter: Set[PlanetSideGUID],
                                   msg: Release
                                 )
   extends GenericSupportEnvelope {
@@ -36,7 +36,7 @@ final case class ReleaseEnvelope(
 
 object ReleaseEnvelope {
   def apply(channel: String, actionMessage: Release): ReleaseEnvelope =
-    ReleaseEnvelope(channel, actionMessage.player.GUID, actionMessage)
+    ReleaseEnvelope(channel, Set(actionMessage.player.GUID), actionMessage)
 }
 
 final case class CorpseEnvelope(supportMessage: Any)

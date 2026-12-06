@@ -15,8 +15,6 @@ import net.psforever.services.local.support.{VanuModuleManager, VanuModuleUpdate
 import net.psforever.services.local.support.module.ModuleIconColorLogic.{CarriedModuleColor, InstalledModuleColor}
 import net.psforever.types.{PlanetSideGUID, Vector3}
 
-import scala.collection.mutable
-
 trait ModuleDisplayLogic {
   /**
    * Custom Vanu module object create packet suitable for global observers.
@@ -264,11 +262,11 @@ object NonPoweredMaskLogic extends ModuleDisplayLogic {
   def CreateVanuModuleIcons(zone: Zone, target: ActorRef, roaming: Seq[VanuModule], installed: Seq[VanuModule]): Unit = {
     /*
     Much more complicated than a straight-up display for everyone, each player sees a slightly different set of icons.
-    Specifically, they see their own module's icon different than the others.
+    Carriers of non-powered modules see their own icon differently (true type) from how other players see it (non-powered).
      */
-    val events = zone.LocalEvents
     val zoneNumber = zone.Number
     val (carried, dropped) = roaming.partition(_.Carrier.nonEmpty)
+    //uncarried modules have a normal separation of visualization
     val iconsForUncarried : Seq[VanuModuleManager.IconInfo] = {
       installed.map { module =>
         (ModuleInfo.IconForModule(module.DisplayFlagType), InstalledModuleColor(module), 0L, module.Position.xy)
@@ -277,25 +275,35 @@ object NonPoweredMaskLogic extends ModuleDisplayLogic {
           (ModuleInfo.IconForModule(module.DisplayFlagType), CarriedModuleColor(module), 0L, module.Position.xy)
         }
     }
-    val (iconsForCarried, infoForCarried) = {
-      val (carriedIconList, carriedInfoList) = carried.map { module =>
-        val name = module.Carrier.get.Name
+    //carried modules must be visualized twice: icons for other people, icon for that carrier
+    val (carrierGuids, carrierNames, iconsForCarried, infoForCarried) = {
+      val (personal, lists) = carried.map { module =>
+        val (name, guid) = module.Carrier.map(c => (c.Name, c.GUID)).get
         val color = CarriedModuleColor(module)
         val position = module.Position.xy
         (
-          (name, (ModuleInfo.IconForModule(module.DisplayFlagType), color, 0L, position)),
-          (name, (ModuleInfo.IconForModule(module.ValidFlagType), color, 0L, position))
+          (guid, name),
+          (
+            (ModuleInfo.IconForModule(module.DisplayFlagType), color, 0L, position),
+            (ModuleInfo.IconForModule(module.ValidFlagType), color, 0L, position)
+          )
         )
       }.unzip
-      (mutable.HashMap.from(carriedIconList), carriedInfoList)
+      val (guids, names) = personal.unzip
+      val (icons, info) = lists.unzip
+      (guids, names, icons, info)
     }
-    target ! MessageEnvelope("", VanuModuleUpdate(zoneNumber, iconsForUncarried ++ iconsForCarried.values.toSeq))
-    infoForCarried.foreach { case (channel, iconData) =>
-      val data = iconsForCarried.remove(channel)
-      val iconsOut = (iconData +: iconsForCarried.values.toSeq) ++ iconsForUncarried
-      iconsForCarried.put(channel, data.get)
-      events ! MessageEnvelope(channel, VanuModuleUpdate(zoneNumber, iconsOut))
-    }
+    val allIconsList = iconsForCarried ++ iconsForUncarried
+    //hint: recipients are [players] in a zone, a subset of which is defined by [guids]
+    //1. first message is received by all [players], but is rejected by any of [guids]
+    //2. all other messages are received and accepted by each of [guids] individually
+    zone.LocalEvents ! BundledEnvelope(
+      MessageEnvelope(zone.id, carrierGuids.toSet, VanuModuleUpdate(zoneNumber, allIconsList)) +:
+        (0 to carrierNames.size).map { index =>
+          val iconsOut = infoForCarried(index) +: (allIconsList.take(index) ++ allIconsList.drop(index + 1))
+          MessageEnvelope(carrierNames(index), VanuModuleUpdate(zoneNumber, iconsOut))
+        }
+    )
   }
 
   def OnExpireTheModule(zone: Zone, module: VanuModule): Unit = {

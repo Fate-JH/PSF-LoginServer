@@ -1,7 +1,6 @@
 // Copyright (c) 2026 PSForever
 package net.psforever.services.base.envelope
 
-import net.psforever.objects.Default
 import net.psforever.services.base.EventSystemStamp
 import net.psforever.services.base.message.{EventMessage, EventResponse}
 import net.psforever.types.PlanetSideGUID
@@ -22,7 +21,7 @@ case object NoResponse extends GenericResponseEnvelope {
   override def reply: EventResponse = NoReply
   override def stamp: EventSystemStamp = Undelivered
   override def channel: String = ""
-  override def filter: PlanetSideGUID = Default.GUID0
+  override def filter: Set[PlanetSideGUID] = AllEnvelopes.DefaultFilterSet
 }
 
 /**
@@ -40,7 +39,7 @@ final case class BundledEnvelope(msgs: Iterable[GenericMessageEnvelope])
   override def msg: EventMessage = NoMessage
   override def response(stamp: EventSystemStamp): GenericResponseEnvelope = NoResponse
   override def channel: String = ""
-  override def filter: PlanetSideGUID = Default.GUID0
+  override def filter: Set[PlanetSideGUID] = AllEnvelopes.DefaultFilterSet
 }
 
 object BundledEnvelope {

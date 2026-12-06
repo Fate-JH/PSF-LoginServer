@@ -13,7 +13,7 @@ import net.psforever.objects.avatar.scoring.{CampaignStatistics, ScoreCard, Sess
 import net.psforever.objects.definition.converter.OCM
 import net.psforever.objects.entity.WorldEntity
 import net.psforever.objects.inventory.InventoryItem
-import net.psforever.objects.serverobject.flag.base.{CarriableFlag, FlagCategory, FlagSocket, OwnedFlag}
+import net.psforever.objects.serverobject.flag.base.{CarriableFlag, FlagSocket, OwnedFlag}
 import net.psforever.objects.serverobject.flag.module.VanuModule
 import net.psforever.objects.serverobject.interior.Sidedness
 import net.psforever.objects.serverobject.mount.Seat

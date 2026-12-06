@@ -63,7 +63,7 @@ class AvatarHandlerLogic(val ops: SessionAvatarHandlers, implicit val context: A
     canSeeReallyFar
     ) if TestFilter(NotSameTargetTest) =>
       val pstateToSave = pstate.copy(timestamp = 0)
-      val (lastMsg, lastTime, lastPosition, wasVisible, wasShooting) = ops.lastSeenStreamMessage.get(FilterGuid.guid) match {
+      val (lastMsg, lastTime, lastPosition, wasVisible, wasShooting) = ops.lastSeenStreamMessage.get(FilterGuidTarget.guid) match {
         case Some(SessionAvatarHandlers.LastUpstream(Some(msg), visible, shooting, time)) => (Some(msg), time, msg.pos, visible, shooting)
         case _ => (None, 0L, Vector3.Zero, false, None)
       }
@@ -106,7 +106,7 @@ class AvatarHandlerLogic(val ops: SessionAvatarHandlers, implicit val context: A
           //must draw
           sendResponse(
             PlayerStateMessage(
-              FilterGuid,
+              FilterGuidTarget,
               pos,
               vel,
               yaw,
@@ -119,10 +119,10 @@ class AvatarHandlerLogic(val ops: SessionAvatarHandlers, implicit val context: A
               isCloaking
             )
           )
-          ops.lastSeenStreamMessage.put(FilterGuid.guid, SessionAvatarHandlers.LastUpstream(Some(pstateToSave), visible=true, wasShooting, now))
+          ops.lastSeenStreamMessage.put(FilterGuidTarget.guid, SessionAvatarHandlers.LastUpstream(Some(pstateToSave), visible=true, wasShooting, now))
         } else {
           //is visible, but skip reinforcement
-          ops.lastSeenStreamMessage.put(FilterGuid.guid, SessionAvatarHandlers.LastUpstream(Some(pstateToSave), visible=true, wasShooting, lastTime))
+          ops.lastSeenStreamMessage.put(FilterGuidTarget.guid, SessionAvatarHandlers.LastUpstream(Some(pstateToSave), visible=true, wasShooting, lastTime))
         }
       } else {
         //conditions where the target is not currently visible
@@ -131,7 +131,7 @@ class AvatarHandlerLogic(val ops: SessionAvatarHandlers, implicit val context: A
           val lat = (1 + ops.hidingPlayerRandomizer.nextInt(continent.map.scale.height.toInt)).toFloat
           sendResponse(
             PlayerStateMessage(
-              FilterGuid,
+              FilterGuidTarget,
               Vector3(1f, lat, 1f),
               vel=None,
               facingYaw=0f,
@@ -141,16 +141,16 @@ class AvatarHandlerLogic(val ops: SessionAvatarHandlers, implicit val context: A
               is_cloaked = isCloaking
             )
           )
-          ops.lastSeenStreamMessage.put(FilterGuid.guid, SessionAvatarHandlers.LastUpstream(Some(pstateToSave), visible=false, wasShooting, now))
+          ops.lastSeenStreamMessage.put(FilterGuidTarget.guid, SessionAvatarHandlers.LastUpstream(Some(pstateToSave), visible=false, wasShooting, now))
         } else {
           //skip drawing altogether
-          ops.lastSeenStreamMessage.put(FilterGuid.guid, SessionAvatarHandlers.LastUpstream(Some(pstateToSave), visible=false, wasShooting, lastTime))
+          ops.lastSeenStreamMessage.put(FilterGuidTarget.guid, SessionAvatarHandlers.LastUpstream(Some(pstateToSave), visible=false, wasShooting, lastTime))
         }
       }
 
     case AvatarAction.ObjectHeld(slot, _)
       if TestFilter(() => { SameTarget && player.VisibleSlots.contains(slot) }) =>
-      sendResponse(ObjectHeldMessage(FilterGuid, slot, unk1=true))
+      sendResponse(ObjectHeldMessage(FilterGuidTarget, slot, unk1=true))
       //Stop using proximity terminals if player unholsters a weapon
       continent.GUID(sessionLogic.terminals.usingMedicalTerminal).collect {
         case term: Terminal with ProximityUnit => sessionLogic.terminals.StopUsingProximityUnit(term)
@@ -161,25 +161,25 @@ class AvatarHandlerLogic(val ops: SessionAvatarHandlers, implicit val context: A
 
     case AvatarAction.ObjectHeld(slot, _)
       if TestFilter(() => { SameTarget && slot > -1 }) =>
-      sendResponse(ObjectHeldMessage(FilterGuid, slot, unk1=true))
+      sendResponse(ObjectHeldMessage(FilterGuidTarget, slot, unk1=true))
 
     case AvatarAction.ObjectHeld(_, _)
       if TestFilter(SameTargetTest) => ()
 
     case AvatarAction.ObjectHeld(_, previousSlot) =>
-      sendResponse(ObjectHeldMessage(FilterGuid, previousSlot, unk1=false))
+      sendResponse(ObjectHeldMessage(FilterGuidTarget, previousSlot, unk1=false))
 
     case ChangeFireState_Start(weaponGuid)
-      if TestFilter(() => { NotSameTarget && ops.lastSeenStreamMessage.get(FilterGuid.guid).exists { _.visible } }) =>
+      if TestFilter(() => { NotSameTarget && ops.lastSeenStreamMessage.get(FilterGuidTarget.guid).exists { _.visible } }) =>
       sendResponse(ChangeFireStateMessage_Start(weaponGuid))
-      val entry = ops.lastSeenStreamMessage(FilterGuid.guid)
-      ops.lastSeenStreamMessage.put(FilterGuid.guid, entry.copy(shooting = Some(weaponGuid)))
+      val entry = ops.lastSeenStreamMessage(FilterGuidTarget.guid)
+      ops.lastSeenStreamMessage.put(FilterGuidTarget.guid, entry.copy(shooting = Some(weaponGuid)))
 
     case ChangeFireState_Stop(weaponGuid)
-      if TestFilter(() => { NotSameTarget && ops.lastSeenStreamMessage.get(FilterGuid.guid).exists { msg => msg.visible || msg.shooting.nonEmpty } }) =>
+      if TestFilter(() => { NotSameTarget && ops.lastSeenStreamMessage.get(FilterGuidTarget.guid).exists { msg => msg.visible || msg.shooting.nonEmpty } }) =>
       sendResponse(ChangeFireStateMessage_Stop(weaponGuid))
-      val entry = ops.lastSeenStreamMessage(FilterGuid.guid)
-      ops.lastSeenStreamMessage.put(FilterGuid.guid, entry.copy(shooting = None))
+      val entry = ops.lastSeenStreamMessage(FilterGuidTarget.guid)
+      ops.lastSeenStreamMessage.put(FilterGuidTarget.guid, entry.copy(shooting = None))
 
     case AvatarAction.LoadCreatedPlayer(pkt)
       if TestFilter(NotSameTargetTest) =>
@@ -389,7 +389,7 @@ class AvatarHandlerLogic(val ops: SessionAvatarHandlers, implicit val context: A
 
     /* common messages (maybe once every respawn) */
     case ReloadTool(itemGuid)
-      if TestFilter(() => { NotSameTarget && ops.lastSeenStreamMessage.get(FilterGuid.guid).exists { _.visible }}) =>
+      if TestFilter(() => { NotSameTarget && ops.lastSeenStreamMessage.get(FilterGuidTarget.guid).exists { _.visible }}) =>
       sendResponse(ReloadMessage(itemGuid, ammo_clip=1, unk1=0))
 
     case AvatarAction.Killed(_, mount) =>
@@ -531,7 +531,7 @@ class AvatarHandlerLogic(val ops: SessionAvatarHandlers, implicit val context: A
       )
 
     case WeaponDryFire(weaponGuid)
-      if TestFilter(() => { NotSameTarget && ops.lastSeenStreamMessage.get(FilterGuid.guid).exists { _.visible } }) =>
+      if TestFilter(() => { NotSameTarget && ops.lastSeenStreamMessage.get(FilterGuidTarget.guid).exists { _.visible } }) =>
       continent.GUID(weaponGuid).collect {
         case tool: Tool if tool.Magazine == 0 =>
           sendResponse(WeaponDryFireMessage(weaponGuid))
