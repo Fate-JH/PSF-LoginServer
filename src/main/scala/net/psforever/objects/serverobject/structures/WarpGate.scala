@@ -21,6 +21,10 @@ class WarpGate(name: String, building_guid: Int, map_id: Int, zone: Zone, buildi
   /** what faction views this warp gate as a broadcast gate */
   private var passageFor: Set[PlanetSideEmpire.Value] = Set(PlanetSideEmpire.NEUTRAL)
 
+  override def infoMessage(): BuildingInfoUpdateMessage = {
+    infoUpdateMessage()
+  }
+
   override def infoUpdateMessage(): BuildingInfoUpdateMessage = {
     BuildingInfoUpdateMessage(
       Zone.Number,

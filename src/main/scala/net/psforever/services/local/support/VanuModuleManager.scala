@@ -15,16 +15,16 @@ import net.psforever.objects.serverobject.flag.module.{ModuleChargeState, VanuMo
 import net.psforever.objects.serverobject.structures.Building
 import net.psforever.objects.zones.Zone
 import net.psforever.packet.PlanetSideGamePacket
-import net.psforever.packet.game.packets.{ChatMsg, GenericObjectActionEnum, ModuleIcon, ModuleInfo, ObjectAttachMessage, ObjectDetachMessage, PlanetsideAttributeMessage, TriggeredSound, VanuModuleUpdateMessage}
+import net.psforever.packet.game.packets.{ChatMsg, GenericObjectActionEnum, ModuleIcon, ObjectAttachMessage, ObjectDetachMessage, PlanetsideAttributeMessage, TriggeredSound, VanuModuleUpdateMessage}
 import net.psforever.services.ServiceManager.{Lookup, LookupResult}
 import net.psforever.services.base.envelope.{BundledEnvelope, MessageEnvelope}
 import net.psforever.services.base.message.{GenericObjectAction, ObjectDelete, PlanetsideAttribute, SelfRespondingEvent, SendResponse}
 import net.psforever.services.{ServiceManager, VanuModuleRotationService}
 import net.psforever.services.base.{EventServiceSupport, GenericSupportEnvelopeOnly}
 import net.psforever.services.local.LocalAction
-import net.psforever.services.local.support.module.ModuleIconColorLogic.{CarriedModuleColor, InstalledModuleColor}
 import net.psforever.services.local.support.module.{ModuleDisplayLogic, ModuleIconColorLogic, _}
 import net.psforever.types.{ChatMessageType, PlanetSideEmpire, Vector3}
+import net.psforever.util.Config
 
 import scala.concurrent.ExecutionContext.Implicits.global
 import scala.concurrent.Future
@@ -107,23 +107,23 @@ object VanuModuleManager {
    * @param previousChargeState before starting this charging state, the last charge state
    */
   private[support] case class Charging(
-                               sequence: Int,
-                               beam: VanuModuleBeam,
-                               player: Player,
-                               previousChargeState: ModuleChargeState
-                             ) extends ModuleChargeState(value = false)
+                                        sequence: Int,
+                                        beam: VanuModuleBeam,
+                                        player: Player,
+                                        previousChargeState: ModuleChargeState
+                                      ) extends ModuleChargeState(value = false)
   /**
    * A temporary state intended to represent the Vanu module's end of life behavior.
    * @param value visual charge state confirmation value;
    *              in this case, it should be set to carry over the value of the module charge state it is replacing
-   * @param attempts number of risky actions performed successfully while expired
    * @param soundAlertIn when the next audible indicator of expiration will occur (ticks)
+   * @param attempts number of risky actions performed successfully while expired; defaults to 0
    */
   private[support] case class Expiration(
-                                 override val value: Boolean,
-                                 attempts: Int = 0,
-                                 soundAlertIn: Int = 15
-                               ) extends ModuleChargeState(value)
+                                          override val value: Boolean,
+                                          soundAlertIn: Int,
+                                          attempts: Int = 0
+                                        ) extends ModuleChargeState(value)
 
   /* support functions */
 
@@ -235,18 +235,19 @@ object VanuModuleManager {
    * the installation time is set to a minimum of a few minutes, maximum of two hours (7200000).
    * @param module Vanu module that has been installed
    */
-  private def SetModuleInstallationTime(module: VanuModule): Unit = {
+  private def SetModuleInstallationTime(zone: Int, module: VanuModule): Unit = {
     val chargeState = module.Charged
     if (chargeState.isInstanceOf[VanuModuleManager.Expiration]) {
       //salvaged expired module
-      val VanuModuleManager.Expiration(_, attempts, _) = chargeState
+      val VanuModuleManager.Expiration(_, _, attempts) = chargeState
       module.SetExpirationTime(math.max(
         (attempts + 7) * 60000L, /* minimum of a few minutes */
         (module.GetRoamingTime().toDouble * 8d).toLong /* maximum of 2 hours */
       ))
     } else if (!module.isExpirationDurationSet) {
       //only set the first installation; lasts until expiration, or the end of module's life
-      module.SetExpirationTime(durationTime = 100800000L) /* 28 hours */
+      val info = Config.app.game.caverns.modules.GetModuleInfo(zone, VanuModule.GetType(module).value)
+      module.SetExpirationTime(info.installationTime)
     }
   }
 
@@ -359,8 +360,7 @@ object VanuModuleManager {
    *         `false`, otherwise
    */
   def FactionCanOwnMoreModules(faction: PlanetSideEmpire.Value): Boolean = {
-    // 10 is hardcoded because the wiki says so
-    GlobalModuleOwnershipCount(faction) < 10
+    GlobalModuleOwnershipCount(faction) < Config.app.game.caverns.modules.maxPerEmpire
   }
 
   /**
@@ -578,7 +578,7 @@ class VanuModuleManager(zone: Zone) extends Actor {
   private val setupBehaviorModuleRotation: Receive = AddRemoveCradles.orElse {
     case VanuModuleRotationService.VanuModuleRotationServiceKey.Listing(listings) =>
       val manager = listings.head
-      manager ! VanuModuleRotationService.KeepUpdated(self)
+      manager ! VanuModuleRotationService.KeepUpdated(zone.id, self)
       context.become(setInitialSpawners)
 
     case _ => ()
@@ -839,12 +839,13 @@ class VanuModuleManager(zone: Zone) extends Actor {
    * @param module Vanu module that beeps
    */
   private def alertToExpiredStatus(module: VanuModule): Unit = {
-    val VanuModuleManager.Expiration(state, attempts, soundAlertIn) = module.Charged
+    val VanuModuleManager.Expiration(state, soundAlertIn, attempts) = module.Charged
     if (soundAlertIn == 0) {
+      val info = Config.app.game.caverns.modules.GetModuleInfo(zone.Number, VanuModule.GetType(module).value)
       zone.LocalEvents ! MessageEnvelope(zone.id, LocalAction.TriggerSound(TriggeredSound.ModuleAlarmBeep, module.Position, 15, volume = 1.0f))
-      module.Charged = VanuModuleManager.Expiration(state, attempts)
+      module.Charged = VanuModuleManager.Expiration(state, info.expirationAlarmBeepDelay, attempts)
     } else {
-      module.Charged = VanuModuleManager.Expiration(state, attempts, soundAlertIn - 1)
+      module.Charged = VanuModuleManager.Expiration(state, soundAlertIn - 1, attempts)
     }
   }
 
@@ -855,11 +856,12 @@ class VanuModuleManager(zone: Zone) extends Actor {
    * @param module Vanu module that has expired
    */
   private def expireTheModule(module: VanuModule): Unit = {
-    val calculatedExplosionTime = (math.random() * 299001d).toLong + 1000L //between 1s and 5min
+    val info = Config.app.game.caverns.modules.GetModuleInfo(zone.Number, VanuModule.GetType(module).value)
+    val calculatedExplosionTime = (math.random() * (info.maxExpirationTime - info.minExpirationTime)).toLong + info.minExpirationTime
     module.SetRoamingTime(VanuModuleManager.GetIdealRoamingTime(module, calculatedExplosionTime))
     module.SetExpirationTime(VanuModule.TimerOff)
     module.Zone = zone //reset module.Continent
-    module.Charged = VanuModuleManager.Expiration(module.Charged.value)
+    module.Charged = VanuModuleManager.Expiration(module.Charged.value, info.expirationAlarmBeepDelay)
     displayModuleLogic.OnExpireTheModule(zone, module)
   }
 
@@ -869,28 +871,16 @@ class VanuModuleManager(zone: Zone) extends Actor {
    * @see [[VanuModuleUpdateMessage]]
    */
   private def updateVanuModuleIcons(): Unit = {
-    val (roamingModules, availableModules) = {
-      val (roaming, installed) = trackedModules.filterNot(_.Destroyed).partition(!_.isInstalled)
-//      val visibleInstalled = installed.filter { module =>
-//        //only want to see installed Vanu modules that can be collected (just spawned or their facility hacked)
-//        VanuModuleNode.ThatContainsThis(module).GetCradle.exists { cradle =>
-//          cradle.ValidFlagType != CarriableFlag.VanuModuleCradle || cradle.Owner.asInstanceOf[Building].CaptureTerminalIsHacked
-//        }
+    val (roamingModules, availableModules) = trackedModules.filterNot(_.Destroyed).partition(!_.isInstalled)
+//    installed.filter { module =>
+//      //only want to see installed Vanu modules that can be collected (just spawned or their facility hacked)
+//      VanuModuleNode.ThatContainsThis(module).GetCradle.exists { cradle =>
+//        cradle.ValidFlagType != CarriableFlag.VanuModuleCradle || cradle.Owner.asInstanceOf[Building].CaptureTerminalIsHacked
 //      }
-      (roaming, installed)
-    }
-    val selectedRoamingModules = roamingModules
-      .take(VanuModuleUpdateMessage.MaximumNumberOfIcons)
-      .map { module =>
-        (ModuleInfo.IconForModule(module.DisplayFlagType), CarriedModuleColor(module), 0L, module.Position.xy)
-      }
-    val selectedInstalledModules = availableModules
-      .take(VanuModuleUpdateMessage.MaximumNumberOfIcons - selectedRoamingModules.size)
-      .map { module =>
-        (ModuleInfo.IconForModule(module.DisplayFlagType), InstalledModuleColor(module), 0L, module.Position.xy)
-      }
-    //displayModuleLogic.CreateVanuModuleIcons(zone, galaxyService, selectedRoamingModules, selectedInstalledModules).foreach { galaxyService ! _ }
-    galaxyService ! MessageEnvelope("", VanuModuleUpdate(zone.Number, selectedRoamingModules ++ selectedInstalledModules))
+//    }
+    val selectedRoamingModules = roamingModules.take(VanuModuleUpdateMessage.MaximumNumberOfIcons)
+    val selectedInstalledModules = availableModules.take(VanuModuleUpdateMessage.MaximumNumberOfIcons - selectedRoamingModules.size)
+    displayModuleLogic.CreateVanuModuleIcons(zone, galaxyService, selectedRoamingModules, selectedInstalledModules)
   }
 
   /* pure support functions */
@@ -969,7 +959,7 @@ class VanuModuleManager(zone: Zone) extends Actor {
    */
   private def succeedAtRiskyActionBasics(module: VanuModule): Boolean = {
     //ready to explode but not yet exploded
-    val VanuModuleManager.Expiration(state, attempts, _) = module.Charged
+    val VanuModuleManager.Expiration(state, beep, attempts) = module.Charged
     val remainingTimeAlive = module.GetRoamingTime().toDouble
     if (math.random() * remainingTimeAlive < 10000d + math.pow(5, attempts + 1)) {
       //explode upon action
@@ -979,7 +969,7 @@ class VanuModuleManager(zone: Zone) extends Actor {
     } else {
       //no explosion; survived compromised action
       zone.LocalEvents ! MessageEnvelope(zone.id, LocalAction.TriggerSound(TriggeredSound.ModuleAlarmBeep, module.Position, 15, volume = 1.0f))
-      module.Charged = VanuModuleManager.Expiration(state, attempts + 1)
+      module.Charged = VanuModuleManager.Expiration(state, beep, attempts + 1)
       module.SetRoamingTime(remainingTimeAlive.toLong - attempts.toLong * 1000L)
       true
     }
@@ -1035,7 +1025,8 @@ class VanuModuleManager(zone: Zone) extends Actor {
           canHaveMoreRoamingModulesInZone(player.Name) =>
         val flagType = module.ValidFlagType
         val flagCategory = flagType.category
-        module.SetRoamingTime(VanuModuleManager.GetIdealRoamingTime(module, suggestedTime = 900000L)) //(ms; or, 15 minutes)
+        val info = Config.app.game.caverns.modules.GetModuleInfo(zone.Number, VanuModule.GetType(module).value)
+        module.SetRoamingTime(VanuModuleManager.GetIdealRoamingTime(module, info.roamingTimeNonpowered))
         module.Carrier = Some(player)
         module.WhichSide = player.WhichSide
         module.Target = Building.NoBuilding
@@ -1239,6 +1230,8 @@ class VanuModuleManager(zone: Zone) extends Actor {
    * @param module Vanu module to be charged
    */
   private def chargeModuleBasics(module: VanuModule): Unit = {
+    val info = Config.app.game.caverns.modules.GetModuleInfo(zone.Number, VanuModule.GetType(module).value)
+    module.SetRoamingTime(module.GetRoamingTime() + info.roamingTimeBoostAfterCharge)
     module.Charged = ModuleChargeState.Charged
     module.Continent = "spawnCavern" //roaming timer renewal flag
     VanuModuleNode.ThatSpawnedThis(module).ClearModule()
@@ -1262,6 +1255,8 @@ class VanuModuleManager(zone: Zone) extends Actor {
       case None
         if {
           cradle.Owner.asInstanceOf[Building]
+//            .friendlyFunctionalNeighborhood()
+//            .flatMap(_.GetModuleCradles)
             .GetModuleCradles
             .flatMap(_.captureFlag.map(_.ValidFlagType))
             .contains(module.ValidFlagType)
@@ -1275,7 +1270,7 @@ class VanuModuleManager(zone: Zone) extends Actor {
         val zone = cradle.Zone
         val owner = cradle.Owner.asInstanceOf[Building]
         log.info(s"$playerName has installed a ${module.DisplayFlagType} module into a cradle of ${owner.Name}.")
-        SetModuleInstallationTime(module)
+        SetModuleInstallationTime(zone.Number, module)
         module.SetRoamingTime(VanuModule.TimerOff) //deactivate
         module.Charged = ModuleChargeState.Charged
         module.Position = cradle.Position + FlagHoverHeight
@@ -1311,7 +1306,8 @@ class VanuModuleManager(zone: Zone) extends Actor {
         val zone = cradle.Zone
         val flagPosition = cradle.Position + FlagHoverHeight
         val flagOrientation = cradle.Orientation
-        module.SetRoamingTime(GetIdealRoamingTime(module, suggestedTime = 900000L)) //(ms; or, 15 minutes)
+        val info = Config.app.game.caverns.modules.GetModuleInfo(zone.Number, VanuModule.GetType(module).value)
+        module.SetRoamingTime(GetIdealRoamingTime(module, info.roamingTime))
         if (cradle.ValidFlagType != module.ValidFlagType) {
           RemoveModuleFromFactionOwnership(cradle.Faction)
         }
@@ -1361,7 +1357,7 @@ class VanuModuleManager(zone: Zone) extends Actor {
 
   /**
    * Based off of a Vanu module spawning cradle,
-   * construct a new Vanu module that will be instaleld into that cradle.
+   * construct a new Vanu module that will be installed into that cradle.
    * @param spawner target Vanu module spawning cradle
    */
   private def trySpawnModuleInCradle(spawner: VanuModuleNode): Unit = {
@@ -1448,7 +1444,8 @@ class VanuModuleManager(zone: Zone) extends Actor {
                              ): Unit = {
     val zoneid = thisZone.id
     if (module.Continent.equals("spawnCavern")) {
-      module.SetRoamingTime(durationTime = 900000L) //ms; or, 15 minutes
+      val info = Config.app.game.caverns.modules.GetModuleInfo(thisZone.Number, VanuModule.GetType(module).value)
+      module.SetRoamingTime(info.roamingTimeRenewal)
     }
     module.Zone = zone
     trackModule(module)

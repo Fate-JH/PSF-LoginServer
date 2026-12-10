@@ -404,7 +404,7 @@ class InterstellarClusterService(context: ActorContext[InterstellarClusterServic
               the cavern lattice link will not be created and that may not be our fault;
               the zone may have been intentionally excluded;
               warnings may be thrown when caverns try to rotate depending on the plan;
-              @see `Config.app.game.cavernRotation.enhancedRotationOrder`
+              @see `Config.app.game.caverns.rotation.enhancedRotationOrder`
                */
               (Some(Building.NoBuilding), Some(Building.NoBuilding))
           }) match {

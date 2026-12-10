@@ -217,7 +217,7 @@ class CaptureFlagManager(zone: Zone) extends Actor {
     val flagInfo = flags.map { case entry @ CaptureFlagManager.CaptureFlagEntry(flag) =>
       val owner = flag.Owner
       val pos = flag.Position
-      val hackTimeRemaining = owner.infoUpdateMessage().hack_time_remaining
+      val hackTimeRemaining = owner.infoMessage().hack_time_remaining
       val nextMessageAfterMinutes = CaptureFlagManager.CaptureFlagCountdownMessages(entry.currentMessageIndex)
       if (hackTimeRemaining < nextMessageAfterMinutes.minutes.toMillis) {
         entry.currentMessageIndex += 1
