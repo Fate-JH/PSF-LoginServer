@@ -1,9 +1,9 @@
 // Copyright (c) 2026 PSForever
 package net.psforever.objects.serverobject.flag.module
 
-import net.psforever.objects.serverobject.flag.base.{CarriableFlag, FlagDefinition, OwnedFlag}
+import net.psforever.objects.serverobject.flag.base.{CarriableFlag, CarriableModule, FlagDefinition, OwnedFlag}
 import net.psforever.objects.serverobject.interior.Sidedness
-import net.psforever.types.PlanetSideEmpire
+import net.psforever.types.{PlanetSideEmpire, VanuModuleType}
 
 /**
  * The current functional state of a Vanu module.
@@ -24,6 +24,10 @@ object ModuleChargeState {
 
 object VanuModule {
   final val TimerOff: Long = Long.MaxValue
+
+  def GetType(module: VanuModule): VanuModuleType = {
+    module.ValidFlagType.asInstanceOf[CarriableModule].module
+  }
 }
 
 class VanuModule(fDef: FlagDefinition, validFlagType: CarriableFlag)

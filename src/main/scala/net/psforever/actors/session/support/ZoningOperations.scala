@@ -1136,7 +1136,7 @@ class ZoningOperations(
    * @param building the building object
    */
   def initFacility(continentNumber: Int, buildingNumber: Int, building: Building): Unit = {
-    sendResponse(building.infoUpdateMessage())
+    sendResponse(building.infoMessage())
     sendResponse(building.densityLevelUpdateMessage(building))
   }
 
@@ -1154,7 +1154,7 @@ class ZoningOperations(
   def initGate(continentNumber: Int, buildingNumber: Int, building: Building): Unit = {
     building match {
       case wg: WarpGate =>
-        sendResponse(building.infoUpdateMessage())
+        sendResponse(building.infoMessage())
         sendResponse(DensityLevelUpdateMessage(continentNumber, buildingNumber, List(0, 0, 0, 0, 0, 0, 0, 0)))
         if (wg.Broadcast(player.Faction)) {
           sendResponse(

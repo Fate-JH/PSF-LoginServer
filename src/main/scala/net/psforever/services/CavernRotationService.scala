@@ -343,9 +343,9 @@ class CavernRotationService(
   var lockTimer: Cancellable = Default.Cancellable
   /** timer for cavern rotation - the actual opening and closing functionality */
   var unlockTimer: Cancellable = Default.Cancellable
-  var simultaneousUnlockedZones: Int = Config.app.game.cavernRotation.simultaneousUnlockedZones
+  var simultaneousUnlockedZones: Int = Config.app.game.caverns.rotation.simultaneousUnlockedZones
   /** time between individual cavern rotation events (hours) */
-  val timeBetweenRotationsHours: Float = Config.app.game.cavernRotation.hoursBetweenRotation
+  val timeBetweenRotationsHours: Float = Config.app.game.caverns.rotation.hoursBetweenRotation
   /** number of zones unlocked at the same time */
   /** period of all caverns having rotated (hours) */
   var timeToCompleteAllRotationsHours: Float = 0f
@@ -424,7 +424,7 @@ class CavernRotationService(
   def manageCaverns(zones: Seq[Zone]): Boolean = {
     if (managedZones.isEmpty) {
       val onlyCaverns = zones.filter{ z => z.isACavern }
-      val collectedZones = Config.app.game.cavernRotation.enhancedRotationOrder match {
+      val collectedZones = Config.app.game.caverns.rotation.enhancedRotationOrder match {
         case Nil  => onlyCaverns
         case list => list.flatMap { index => onlyCaverns.find(_.Number == index ) }
       }
@@ -612,7 +612,7 @@ class CavernRotationService(
     val timeToNextClosingEvent = unlocking.start + unlocking.duration - curr //ms
     val fiveMinutes = 5.minutes //minutes duration
     if (
-      forcedRotationOverride || Config.app.game.cavernRotation.forceRotationImmediately ||
+      forcedRotationOverride || Config.app.game.caverns.rotation.forceRotationImmediately ||
       timeToNextClosingEvent < fiveMinutes.toMillis
     ) {
       //zone transition immediately

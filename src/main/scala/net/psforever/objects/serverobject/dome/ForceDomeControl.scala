@@ -467,10 +467,10 @@ class ForceDomeControl(dome: ForceDomePhysics)
     blockedByCustomStateOr(ForceDomeControl.AlignForceDomeStatus)
   }
 
-  override protected def captureTerminalIsHacked(terminal: CaptureTerminal): Unit = {
-    super.captureTerminalIsHacked(terminal)
-    deenergizeUnlessSuppressedDueToCustomState()
-  }
+//  override protected def captureTerminalIsHacked(terminal: CaptureTerminal): Unit = {
+//    super.captureTerminalIsHacked(terminal)
+//    deenergizeUnlessSuppressedDueToCustomState()
+//  }
 
   /**
    * Power down the force dome if it was previously being powered and

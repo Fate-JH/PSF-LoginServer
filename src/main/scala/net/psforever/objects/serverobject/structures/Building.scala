@@ -24,6 +24,27 @@ import net.psforever.objects.serverobject.terminals.capture.CaptureTerminal
 import net.psforever.packet.game.packets.{Additional3, BuildingInfoUpdateMessage, CavernBenefitsFromModule, DensityLevelUpdateMessage}
 import net.psforever.util.Config
 
+sealed trait CavernBenefitsFromModuleConverter {
+  def benefit: CavernBenefit
+  def time: Long
+
+  def convert: CavernBenefitsFromModule = {
+    CavernBenefitsFromModule(benefit, time)
+  }
+}
+
+private case class CavernBenefitsFromModuleTimed(benefit: CavernBenefit, time: Long)
+  extends CavernBenefitsFromModuleConverter
+
+private case class CavernBenefitsFromModuleMasked(benefit: CavernBenefit, time: Long)
+  extends CavernBenefitsFromModuleConverter
+
+private case class TimestampedUpdateMessage(
+                                             time: Long,
+                                             info: BuildingInfoUpdateMessage,
+                                             moduleInfo: Seq[CavernBenefitsFromModuleConverter]
+                                           )
+
 class Building(
                 private val name: String,
                 private val building_guid: Int,
@@ -40,6 +61,8 @@ class Building(
   var virusId: Long = 8 // 8 default = no virus
   var virusInstalledBy: Option[Int] = None // faction id
   var hasCavernLockBenefit: Boolean = false
+  private var lastInfoMessage: Option[TimestampedUpdateMessage] = None
+
   super.Zone_=(zone)
   super.GUID_=(PlanetSideGUID(building_guid)) //set
   Invalidate() //unset; guid can be used during setup, but does not stop being registered properly later
@@ -201,7 +224,7 @@ class Building(
     }
   }
 
-  def latticeConnectedModuleBenefits(): Set[CavernBenefit] = {
+  def latticeConnectedModuleBenefits(): Seq[(VanuModule, CavernBenefit)] = {
     val genState = Generator match {
       case Some(obj) => obj.Condition
       case _         => PlanetSideGeneratorState.Normal
@@ -210,13 +233,14 @@ class Building(
       Faction == PlanetSideEmpire.NEUTRAL ||
       CaptureTerminalIsHacked
     ) {
-      Set()
+      Seq()
     } else {
       friendlyFunctionalNeighborhood()
+        .toSeq
         .flatMap(_.GetModuleCradles)
         .flatMap(_.captureFlag)
         .collect { case module: VanuModule =>
-          module.ValidFlagType.asInstanceOf[CarriableModule].benefit
+          (module, module.ValidFlagType.asInstanceOf[CarriableModule].benefit)
         }
     }
   }
@@ -243,7 +267,35 @@ class Building(
     }
   }
 
+  def infoMessage(): BuildingInfoUpdateMessage = {
+    lastInfoMessage
+      .map { case TimestampedUpdateMessage(time, info, moduleInfo) =>
+        val curr = System.currentTimeMillis()
+        val diff = curr - time
+        //update hack timer value
+        val retimedHackTimer = if (info.is_hacked) {
+          math.max(0, info.hack_time_remaining - diff)
+        } else {
+          0L
+        }
+        //update Vanu module timer values
+        val retimedModuleBenefits = moduleInfo.collect {
+          case masked: CavernBenefitsFromModuleMasked => masked
+          case timed @ CavernBenefitsFromModuleTimed(_, count) => timed.copy(time = math.max(0, count - diff))
+        }
+        //repackage, save, post
+        val newInfo = info.copy(
+          hack_time_remaining = retimedHackTimer,
+          module_benefits = retimedModuleBenefits.map(_.convert).toList
+        )
+        lastInfoMessage = Some(TimestampedUpdateMessage(curr, newInfo, retimedModuleBenefits))
+        newInfo
+      }
+      .getOrElse(infoUpdateMessage())
+  }
+
   def infoUpdateMessage(): BuildingInfoUpdateMessage = {
+    val curr: Long = System.currentTimeMillis()
     val ntuLevel: Int = NtuLevel
     //if we have a capture terminal, get the hack status & time (in milliseconds) from control console if it exists
     val (hacking, hackingFaction, hackTime): (Boolean, PlanetSideEmpire.Value, Long) = CaptureTerminal match {
@@ -270,26 +322,47 @@ class Building(
       val o = Amenities.collect({ case tube: SpawnTube if !tube.Destroyed => tube })
       (o.nonEmpty, false) //TODO poll pain field strength
     }
-    val (cavernBenefitsFromLock, cavernBenefitsFromModules): (Set[CavernBenefit], List[CavernBenefitsFromModule]) = {
+    val (cavernBenefitsFromLock, cavernBenefitsFromModules): (Set[CavernBenefit], List[CavernBenefitsFromModuleConverter]) = {
       if (generatorState != PlanetSideGeneratorState.Destroyed && faction != PlanetSideEmpire.NEUTRAL && !CaptureTerminalIsHacked) {
+        val info = Config.app.game.caverns.modules
         //benefits from local modules (guaranteed)
-        val curr: Long = System.currentTimeMillis()
         val modules = GetModuleCradles.flatMap(_.captureFlag)
         val (benefitsFromModules, durationOfBenefitsFromModules) = modules.collect { case module: VanuModule =>
           val benefit = module.ValidFlagType.asInstanceOf[CarriableModule].benefit
-          val remainingTime = module.GetRemainingExpirationTime(curr, defaultTime = 100800000L) //28h 00m
-          (benefit, CavernBenefitsFromModule(benefit, remainingTime))
+          val remainingTime = module.GetRemainingExpirationTime(
+            curr,
+            info.GetModuleInfo(zone.Number, VanuModule.GetType(module).value).installationTime
+          ) //28h 00m
+          (benefit, CavernBenefitsFromModuleTimed(benefit, remainingTime))
         }.unzip
         //benefits from modules from other facilities (exclude local module benefits)
-        val benefitsOther = latticeConnectedModuleBenefits()
-        val durationOfBenefitsFromOther = benefitsOther
-          .diff(benefitsFromModules)
-          .map(CavernBenefitsFromModule(_, 359940000L)) //99h 59m
+        val moduleBenefitsList = latticeConnectedModuleBenefits()
+        val (_, benefitsOther) = moduleBenefitsList.unzip
+        val benefitsOtherSet = benefitsOther.toSet
+        val durationOfBenefitsFromOther = if (info.useMaskForlatticeLinkedModuleBenefitTime) {
+          val mask = info.latticeLinkedModuleBenefitTimeMask
+          benefitsOtherSet
+            .diff(benefitsFromModules)
+            .map(CavernBenefitsFromModuleMasked(_, mask))
+        } else {
+          moduleBenefitsList
+            .map { case (module, benefit) =>
+              (benefit, module.GetRemainingExpirationTime(
+                curr,
+                info.GetModuleInfo(zone.Number, VanuModule.GetType(module).value).installationTime)
+              )
+            }
+            .groupBy { case (benefit, _) => benefit }
+            .map { case (benefit, benefitToTimes) =>
+              val (_, times) = benefitToTimes.unzip
+              CavernBenefitsFromModuleTimed(benefit, times.min)
+            }
+        }
         //benefits from cavern lock (excluding previous benefits)
         val benefitsLock = GetCavernBenefitsFromCavernLock
         hasCavernLockBenefit = benefitsLock.nonEmpty
         (
-          benefitsLock.diff(benefitsFromModules ++ benefitsOther),
+          benefitsLock.diff(benefitsFromModules ++ benefitsOtherSet),
           (durationOfBenefitsFromModules ++ durationOfBenefitsFromOther).toList
         )
       } else {
@@ -304,7 +377,7 @@ class Building(
     }
     val forceDomeActive = ForceDome.exists(_.Energized)
 
-    BuildingInfoUpdateMessage(
+    val info = BuildingInfoUpdateMessage(
       Zone.Number,
       MapId,
       ntuLevel,
@@ -319,7 +392,7 @@ class Building(
       forceDomeActive,
       latticeConnectedFacilityBenefits(),
       cavernBenefitsFromLock,
-      cavernBenefitsFromModules,
+      cavernBenefitsFromModules.map(_.convert),
       unk5 = 0,
       unk6 = false,
       installedVirus,
@@ -327,6 +400,8 @@ class Building(
       boostSpawnPain,
       boostGeneratorPain
     )
+    lastInfoMessage = Some(TimestampedUpdateMessage(curr, info, cavernBenefitsFromModules))
+    info
   }
 
   def densityLevelUpdateMessage(building: Building): DensityLevelUpdateMessage = {
@@ -338,34 +413,23 @@ class Building(
           val otherCount = factionCounts.filterNot(_._1 == faction).values.sum
           faction -> otherCount
         }.toMap
-      val trAlert = otherEmpireCounts.getOrElse(PlanetSideEmpire.TR, 0) match {
-        case count if count >= Config.app.game.alert.red => 3
-        case count if count >= Config.app.game.alert.orange => 2
-        case count if count >= Config.app.game.alert.yellow => 1
-        case _ => 0
-      }
-      val ncAlert = otherEmpireCounts.getOrElse(PlanetSideEmpire.NC, 0) match {
-        case count if count >= Config.app.game.alert.red => 3
-        case count if count >= Config.app.game.alert.orange => 2
-        case count if count >= Config.app.game.alert.yellow => 1
-        case _ => 0
-      }
-      val vsAlert = otherEmpireCounts.getOrElse(PlanetSideEmpire.VS, 0) match {
-        case count if count >= Config.app.game.alert.red => 3
-        case count if count >= Config.app.game.alert.orange => 2
-        case count if count >= Config.app.game.alert.yellow => 1
-        case _ => 0
-      }
-      val boAlert = otherEmpireCounts.getOrElse(PlanetSideEmpire.NEUTRAL, 0) match {
-        case count if count >= Config.app.game.alert.red => 3
-        case count if count >= Config.app.game.alert.orange => 2
-        case count if count >= Config.app.game.alert.yellow => 1
-        case _ => 0
-      }
+      val trAlert = alertLevelFromPopulation(otherEmpireCounts.getOrElse(PlanetSideEmpire.TR, 0))
+      val ncAlert = alertLevelFromPopulation(otherEmpireCounts.getOrElse(PlanetSideEmpire.NC, 0))
+      val vsAlert = alertLevelFromPopulation(otherEmpireCounts.getOrElse(PlanetSideEmpire.VS, 0))
+      val boAlert = alertLevelFromPopulation(otherEmpireCounts.getOrElse(PlanetSideEmpire.NEUTRAL, 0))
       DensityLevelUpdateMessage(Zone.Number, MapId, List(0, trAlert, 0, ncAlert, 0, vsAlert, 0, boAlert))
     }
     else { //nobody is in this SOI
       DensityLevelUpdateMessage(Zone.Number, MapId, List(0, 0, 0, 0, 0, 0, 0, 0))
+    }
+  }
+
+  private def alertLevelFromPopulation(pop: Int): Int = {
+    pop match {
+      case count if count >= Config.app.game.alert.red => 3
+      case count if count >= Config.app.game.alert.orange => 2
+      case count if count >= Config.app.game.alert.yellow => 1
+      case _ => 0
     }
   }
 

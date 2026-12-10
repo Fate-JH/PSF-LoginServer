@@ -166,7 +166,7 @@ case class GameConfig(
     sharedBfrCooldown: Boolean,
     baseCertifications: Seq[Certification],
     warpGates: WarpGateConfig,
-    cavernRotation: CavernRotationConfig,
+    caverns: CavernConfig,
     virtualTraining: VirtualTrainingConfig,
     savedMsg: SavedMessageEvents,
     playerDraw: PlayerStateDrawSettings,
@@ -349,4 +349,46 @@ case class DensityAlert(
     yellow: Int,
     orange: Int,
     red: Int
+)
+
+case class CavernConfig(
+    rotation: CavernRotationConfig,
+    modules: VanuModuleSystemConfig
+)
+
+case class VanuModuleSystemConfig(
+                                   maxPerEmpire: Int,
+                                   rotationTime: Long,
+                                   rotationSample: Int,
+                                   baseModuleLifecycle: VanuModuleConfig,
+                                   customModuleLifecycle: Seq[VanuModuleConfig] = Seq(),
+                                   zoneModuleLifecycle: Seq[VanuModuleCustomZoneConfig] = Seq(),
+                                   useMaskForlatticeLinkedModuleBenefitTime: Boolean = false,
+                                   latticeLinkedModuleBenefitTimeMask: Long = 0L //hint: 359940000L = 99h 59m
+) {
+  def GetModuleInfo(zone: Int, module: Int): VanuModuleConfig = {
+    zoneModuleLifecycle
+      .find(_.zoneNumber == zone)
+      .flatMap(_.module.find(_.moduleId == module))
+      .orElse(customModuleLifecycle.find(_.moduleId == module))
+      .getOrElse(baseModuleLifecycle)
+  }
+}
+
+case class VanuModuleConfig(
+    moduleId: Int = 0,
+    roamingTime: Long,
+    roamingTimeNonpowered: Long,
+    roamingTimeBoostAfterCharge: Long = 0,
+    roamingTimeRenewal: Long,
+    chargeDuration: Int = 60,
+    installationTime: Long,
+    minExpirationTime: Long,
+    maxExpirationTime: Long,
+    expirationAlarmBeepDelay: Int
+)
+
+case class VanuModuleCustomZoneConfig(
+    zoneNumber: Int,
+    module: Seq[VanuModuleConfig]
 )
