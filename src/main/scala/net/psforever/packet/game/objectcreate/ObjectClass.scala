@@ -686,7 +686,9 @@ object ObjectClass {
       case ObjectClass.avatar_bot_standard             => ConstructorData(DetailedPlayerData.codec(false), "avatar bot standard")
       case ObjectClass.avatar_bot_standard_no_weapon   => ConstructorData(DetailedPlayerData.codec(false), "avatar bot standard no weapon")
       case ObjectClass.locker_container                => ConstructorData(DetailedLockerContainerData.codec, "locker container")
-
+      //flags
+      case ObjectClass.vanu_module                     => ConstructorData(VanuModuleCanisterData.codec, "vanu module")
+      case ObjectClass.vanu_module_canister            => ConstructorData(VanuModuleCanisterData.codec, "vanu module canister")
       //failure case
       case _ => defaultFailureCodec(objClass)
     }
@@ -1363,7 +1365,6 @@ object ObjectClass {
       case ObjectClass.avatar_bot_reinforced_no_weapon => ConstructorData(PlayerData.codec(true), "avatar bot reinforced no weapon")
       case ObjectClass.avatar_bot_standard             => ConstructorData(PlayerData.codec(true), "avatar bot standard")
       case ObjectClass.avatar_bot_standard_no_weapon   => ConstructorData(PlayerData.codec(true), "avatar bot standard no weapon")
-      case ObjectClass.capture_flag                    => ConstructorData(CaptureFlagData.codec, "capture flag")
       case ObjectClass.implant_terminal_interface      => ConstructorData(CommonFieldData.codec_extra, "implant terminal")
       case ObjectClass.locker_container                => ConstructorData(LockerContainerData.codec, "locker container")
       case ObjectClass.matrix_terminala                => DroppedItemData(CommonFieldData.codec_extra, "terminal")
@@ -1372,6 +1373,8 @@ object ObjectClass {
       case ObjectClass.order_terminal                  => DroppedItemData(CommonFieldData.codec_extra, "terminal")
       case ObjectClass.order_terminala                 => DroppedItemData(CommonFieldData.codec_extra, "terminal")
       case ObjectClass.order_terminalb                 => DroppedItemData(CommonFieldData.codec_extra, "terminal")
+      //flags
+      case ObjectClass.capture_flag                    => ConstructorData(CaptureFlagData.codec, "capture flag")
       case ObjectClass.vanu_module                     => ConstructorData(VanuModuleCanisterData.codec, "vanu module")
       case ObjectClass.vanu_module_canister            => ConstructorData(VanuModuleCanisterData.codec, "vanu module canister")
       //failure case

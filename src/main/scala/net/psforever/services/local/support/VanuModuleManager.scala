@@ -58,6 +58,8 @@ object VanuModuleManager {
 
   trait Command
 
+  final case class TriggerSpawner(cradle: VanuModuleNode) extends Command
+
   final case class ModuleSpawnerReady(obj: VanuModuleNode) extends Command
 
   final case class ModuleSpawnerUnready(obj: VanuModuleNode) extends Command
@@ -159,14 +161,16 @@ object VanuModuleManager {
   }
 
   /**
-   * A functional Vanu module cradle can spawn a Vanu module.
+   * A functional Vanu module cradle can spawn or accept a Vanu module.
    * @param cradle Vanu module cradle
    * @return `true`, if the cradle is viable;
    *         `false`, otherwise
    */
   def CradleIsFunctionalStatus(cradle: VanuModuleNode): Boolean = {
+    val owner = cradle.Owner.asInstanceOf[Building]
     cradle.Faction != PlanetSideEmpire.NEUTRAL &&
-      cradle.Owner.asInstanceOf[Building].CaptureTerminal.forall(_.HackedBy.isEmpty)
+      //owner.CaptureTerminal.forall(_.HackedBy.isEmpty) &&
+      owner.NtuSource.forall(_.NtuCapacitor > 0f)
   }
 
   /**
@@ -176,7 +180,7 @@ object VanuModuleManager {
    * @param player prospective carrier
    * @return `true`, if the player can carry a Vanu module; `false`, otherwise
    */
-  private def ExosuitCanCarryModule(zone: Zone, player: Player) = {
+  def ExosuitCanCarryModule(zone: Zone, player: Player): Boolean = {
     if (ExoSuitDefinition.Select(player.ExoSuit, player.Faction).CanNotSpecialCarry) {
       //also, @ArmorHas^flag and @VMNoPickupHeavyArmor for hardcoded examples
       zone.LocalEvents ! MessageEnvelope(
@@ -342,6 +346,17 @@ object VanuModuleManager {
     )
   }
 
+  private def FacilityHasModuleBenefit(building: Building, flagType: CarriableFlag): Boolean = {
+    building
+//      .friendlyFunctionalNeighborhood()
+//      .flatMap(_.GetModuleCradles)
+      .GetModuleCradles
+      .flatMap(_.captureFlag.map(_.ValidFlagType))
+      .contains(flagType)
+  }
+
+  /* Vanu module interstellar limits functions */
+
   /**
    * How many modules does a given empire claim as their own, under their control and offering their soldiers benefits?
    * @param faction module-owning empire
@@ -391,6 +406,11 @@ object VanuModuleManager {
     }
   }
 
+  private def GiveFactionModuleOwnership(faction: PlanetSideEmpire.Value): Boolean = {
+    GlobalModuleOwnershipCount.update(faction, GlobalModuleOwnershipCount(faction) + 1)
+    true
+  }
+
   /**
    * An empire can always give up claims of ownership of a Vanu module.
    * @param faction module-owning empire
@@ -411,7 +431,7 @@ object VanuModuleManager {
    *                     a leading space or leading punctuation mark for formatting is recommended
    * @return compiled registration then action tasking
    */
-  private def VanuModuleRegistrationBeforeTask(
+  def RegistrationBeforeTask(
                                                 zone: Zone,
                                                 module: VanuModule,
                                                 behavior: (Zone, VanuModule) => Unit,
@@ -597,6 +617,9 @@ class VanuModuleManager(zone: Zone) extends Actor {
   private val standardRotation: Receive = AddRemoveCradles.orElse {
     case VanuModuleRotationService.RotationHasOccurred(previousModules, currentlyAvailableModules) =>
       rotationHasOccurred(previousModules, currentlyAvailableModules)
+
+    case TriggerSpawner(cradle) =>
+      tryToAddAndTriggerSpawner(cradle)
 
     case NewModuleInZone(module, host) =>
       newModuleInZone(module, host)
@@ -1006,6 +1029,20 @@ class VanuModuleManager(zone: Zone) extends Actor {
   }
 
   /**
+   * Outside of the usual rotation of Vanu modules imposed by the scheduling mechanism,
+   * uniquely identify and process this give Vanu module receptacle and attempt to spawn a module.
+   * This can only be done on a module receptacle that defines a particular type of module.
+   * @param cradle storage receptacle for the Vanu module;
+   *               may or may not already be known by this manager
+   */
+  private def tryToAddAndTriggerSpawner(cradle: VanuModuleNode): Unit = {
+    if (cradle.ValidFlagType != CarriableFlag.VanuModuleCradle) {
+      addSpawner(cradle)
+      trySpawnModuleInCradle(cradle)
+    }
+  }
+
+  /**
    * A Vanu module, having previously been installed in a receptacle, is collected by a player to be carried around.
    * Used for both virgin Vanu modules removed from spawners
    * and properly charged Vanu modules removed from installation cradles.
@@ -1053,28 +1090,54 @@ class VanuModuleManager(zone: Zone) extends Actor {
    *               some player is already swerving as the carrier for the said module
    */
   private def dropModule(module: VanuModule): Unit = {
+    val zoneid = zone.id
     module.Carrier match {
       case Some(player)
         if succeedAtRiskyAction(module) =>
         log.info(s"${player.Name} has put a ${module.DisplayFlagType} module on the ground.")
-        val zoneid = zone.id
-        val playerName = player.Name
-        val playerPosition = player.Position
-        val flagGuid = module.GUID
-        val flagPosition = playerPosition + FlagHoverHeight
-        val flagOrientation = player.Orientation
-        module.Position = flagPosition
-        module.Orientation = flagOrientation
-        module.WhichSide = player.WhichSide
-        module.Carrier = None
-        player.Carrying = None
-        zone.LocalEvents ! BundledEnvelope(Seq(
-          MessageEnvelope(zoneid, LocalAction.TriggerSound(TriggeredSound.ModuleDrop, playerPosition, 15, volume = 0.8f)),
-          MessageEnvelope(zoneid, SendResponse(ObjectDetachMessage(player.GUID, flagGuid, flagPosition, 0, 0, flagOrientation.z))),
-          MessageEnvelope(playerName, LocalAction.PlayerDropsFlag(flagGuid))
-        ) ++ DropModuleBroadcast(zone, playerName, player.Faction, playerPosition, module.ValidFlagType.category))
-      case _ => ()
+        dropModuleFromPlayerHands(zoneid, module, player)
+
+      case _ =>
+        dropModuleIndependently(zoneid, module)
     }
+  }
+
+  /**
+   * If a carrier is transporting a Vanu module, they may place in on the ground at their feet.
+   * @param zoneid channel name in which the module is being dropped
+   * @param module Vanu module to be dropped
+   * @param player who is carrying the module
+   */
+  private def dropModuleFromPlayerHands(zoneid: String, module: VanuModule, player: Player): Unit = {
+    val flagGuid = module.GUID
+    val playerName = player.Name
+    val playerPosition = player.Position
+    val flagPosition = playerPosition + FlagHoverHeight
+    val flagOrientation = Vector3.z(player.Orientation.z)
+    module.Position = flagPosition
+    module.Orientation = flagOrientation
+    module.WhichSide = player.WhichSide
+    module.Carrier = None
+    player.Carrying = None
+    zone.LocalEvents ! BundledEnvelope(Seq(
+      MessageEnvelope(zoneid, LocalAction.TriggerSound(TriggeredSound.ModuleDrop, playerPosition, 15, volume = 0.8f)),
+      MessageEnvelope(zoneid, SendResponse(ObjectDetachMessage(player.GUID, flagGuid, flagPosition, 0, 0, flagOrientation.z))),
+      MessageEnvelope(playerName, LocalAction.PlayerDropsFlag(flagGuid))
+    ) ++ DropModuleBroadcast(zone, playerName, player.Faction, playerPosition, module.ValidFlagType.category))
+  }
+
+  /**
+   * The Vanu module will appear on the ground at a specific position.
+   * @param zoneid channel name in which the module is being dropped
+   * @param module Vanu module to be dropped
+   */
+  private def dropModuleIndependently(zoneid: String, module: VanuModule): Unit = {
+    val flagPosition = module.Position + FlagHoverHeight
+    module.Position = flagPosition
+    zone.LocalEvents ! BundledEnvelope(Seq(
+      MessageEnvelope(zoneid, LocalAction.TriggerSound(TriggeredSound.ModuleDrop, flagPosition, 15, volume = 0.8f)),
+      MessageEnvelope(zoneid, SendResponse(displayModuleLogic.CreatePacket(module)))
+    ))
   }
 
   /**
@@ -1253,41 +1316,76 @@ class VanuModuleManager(zone: Zone) extends Actor {
   private def installModuleIntoCradle(module: VanuModule, cradle: VanuModuleNode, player: Player): Unit = {
     cradle.captureFlag match {
       case None
-        if {
-          cradle.Owner.asInstanceOf[Building]
-//            .friendlyFunctionalNeighborhood()
-//            .flatMap(_.GetModuleCradles)
-            .GetModuleCradles
-            .flatMap(_.captureFlag.map(_.ValidFlagType))
-            .contains(module.ValidFlagType)
-        } =>
+        if FacilityHasModuleBenefit(cradle.Owner.asInstanceOf[Building], module.ValidFlagType) =>
         zone.LocalEvents ! MessageEnvelope(zone.id, SendResponse(ChatMsg(ChatMessageType.UNK_227, "@ReceptacleModuleAlreadyInstalled")))
 
       case None
+        if module.Carrier.isEmpty =>
+        installModuleIntoCradleIndependently(module, cradle)
+
+      case None
         if succeedAtRiskyInstallation(module) && TryGiveFactionModuleOwnership(zone, player.Name, cradle.Faction, module.FlagFaction) =>
-        val playerName = player.Name
-        val moduleGuid = module.GUID
-        val zone = cradle.Zone
-        val owner = cradle.Owner.asInstanceOf[Building]
-        log.info(s"$playerName has installed a ${module.DisplayFlagType} module into a cradle of ${owner.Name}.")
-        SetModuleInstallationTime(zone.Number, module)
-        module.SetRoamingTime(VanuModule.TimerOff) //deactivate
-        module.Charged = ModuleChargeState.Charged
-        module.Position = cradle.Position + FlagHoverHeight
-        module.Orientation = cradle.Orientation
-        module.Target = owner
-        module.Faction = cradle.Faction
-        module.Carrier = None
-        module.WhichSide = cradle.WhichSide
-        player.Carrying = None
-        cradle.captureFlag = module
-        cradle.Owner.Actor ! BuildingActor.AmenityStateChange(cradle)
-        zone.LocalEvents ! BundledEnvelope(
-          MessageEnvelope(zone.id, SendResponse(ObjectAttachMessage(cradle.GUID, moduleGuid, 0))),
-          MessageEnvelope(playerName, LocalAction.PlayerDropsFlag(moduleGuid))
-        )
+        installModuleIntoCradleAsCarrier(module, cradle, player)
+
       case _ => ()
     }
+  }
+
+  /**
+   * Manipulate a Vanu module and place it into a receptacle for a Vanu module.
+   * Oddly, the module is not being carried.
+   * @param module Vanu module to be installed into the Vanu module receptacle
+   * @param cradle receptacle for the Vanu module
+   */
+  private def installModuleIntoCradleIndependently(module: VanuModule, cradle: VanuModuleNode): Unit = {
+    val moduleGuid = module.GUID
+    val zone = cradle.Zone
+    val owner = cradle.Owner.asInstanceOf[Building]
+    val cradleFaction = cradle.Faction
+    GiveFactionModuleOwnership(cradleFaction)
+    SetModuleInstallationTime(zone.Number, module)
+    module.SetRoamingTime(VanuModule.TimerOff) //deactivate
+    module.Charged = ModuleChargeState.Charged
+    module.Position = cradle.Position + FlagHoverHeight
+    module.Orientation = cradle.Orientation
+    module.Target = owner
+    module.Faction = cradleFaction
+    module.WhichSide = cradle.WhichSide
+    module.Carrier = None
+    cradle.captureFlag = module
+    owner.Actor ! BuildingActor.AmenityStateChange(cradle)
+    zone.LocalEvents ! MessageEnvelope(zone.id, SendResponse(ObjectAttachMessage(cradle.GUID, moduleGuid, 0)))
+  }
+
+  /**
+   * Manipulate a Vanu module that is being held (common) and place it into a receptacle for a Vanu module.
+   * @param module Vanu module to be installed into the Vanu module receptacle
+   * @param cradle receptacle for the Vanu module
+   * @param player player overseeing the Vanu module installation;
+   *               in general, should be the player who is currently carrying the module
+   */
+  private def installModuleIntoCradleAsCarrier(module: VanuModule, cradle: VanuModuleNode, player: Player): Unit = {
+    val playerName = player.Name
+    val moduleGuid = module.GUID
+    val zone = cradle.Zone
+    val owner = cradle.Owner.asInstanceOf[Building]
+    log.info(s"$playerName has installed a ${module.DisplayFlagType} module into a cradle of ${owner.Name}.")
+    SetModuleInstallationTime(zone.Number, module)
+    module.SetRoamingTime(VanuModule.TimerOff) //deactivate
+    module.Charged = ModuleChargeState.Charged
+    module.Position = cradle.Position + FlagHoverHeight
+    module.Orientation = cradle.Orientation
+    module.Target = owner
+    module.Faction = cradle.Faction
+    module.WhichSide = cradle.WhichSide
+    module.Carrier = None
+    player.Carrying = None
+    cradle.captureFlag = module
+    owner.Actor ! BuildingActor.AmenityStateChange(cradle)
+    zone.LocalEvents ! BundledEnvelope(
+      MessageEnvelope(zone.id, SendResponse(ObjectAttachMessage(cradle.GUID, moduleGuid, 0))),
+      MessageEnvelope(playerName, LocalAction.PlayerDropsFlag(moduleGuid))
+    )
   }
 
   /**
@@ -1372,7 +1470,7 @@ class VanuModuleManager(zone: Zone) extends Actor {
         module.Orientation = orientation
         module.WhichSide = spawner.WhichSide
         module.Charged = VanuModuleManager.Demo
-        TaskWorkflow.execute(VanuModuleRegistrationBeforeTask(zone, module, onSpawnBehaviors(spawner)))
+        TaskWorkflow.execute(RegistrationBeforeTask(zone, module, onSpawnBehaviors(spawner)))
       case _ => ()
     }
   }
@@ -1420,7 +1518,7 @@ class VanuModuleManager(zone: Zone) extends Actor {
    */
   private def newModuleInZone(module: VanuModule, player: Player): Unit = {
     if ((module.Charged.value || (module.Owner.Zone eq zone)) && canHaveMoreRoamingModulesInZone(player.Name)) {
-      TaskWorkflow.execute(VanuModuleRegistrationBeforeTask(zone, module, onEntryBehavior))
+      TaskWorkflow.execute(RegistrationBeforeTask(zone, module, onEntryBehavior))
     } else if (module.Carrier.contains(player)) {
       //module does not enter zone
       log.info(s"Player ${player.Name} attempted to add a new module to zone ${zone.id} but it was not allowed.")
