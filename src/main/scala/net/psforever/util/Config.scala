@@ -409,7 +409,8 @@ case class VanuModuleSystemConfig(
                                    customModuleLifecycle: Seq[VanuModuleConfig] = Seq(),
                                    zoneModuleLifecycle: Seq[VanuModuleCustomZoneConfig] = Seq(),
                                    useMaskForlatticeLinkedModuleBenefitTime: Boolean = false,
-                                   latticeLinkedModuleBenefitTimeMask: Long = 0L //hint: 359940000L = 99h 59m
+                                   latticeLinkedModuleBenefitTimeMask: Long = 0L, //hint: 359940000L = 99h 59m
+                                   moduleDisplayMode: String = "normal"
 ) {
   def GetModuleInfo(zone: Int, module: Int): VanuModuleConfig = {
     zoneModuleLifecycle

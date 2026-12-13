@@ -128,20 +128,8 @@ class GeneralLogic(val ops: GeneralOperations, implicit val context: ActorContex
     player.FacingYawUpper = yawUpper
     player.Crouching = isCrouching
     player.Jumping = isJumping
-    val setCloaking = if (isCloaking) {
-      val hasAppropriateSuit = player.ExoSuit == ExoSuitType.Infiltration
-      if (hasAppropriateSuit && !player.Cloaked) {
-        sessionLogic.zoning.CancelZoningProcessWithDescriptiveReason("cancel_cloak")
-      }
-      player.Cloaked = hasAppropriateSuit
-      hasAppropriateSuit
-    } else {
-      player.Carrying.foreach { flag =>
-        sendResponse(ChatMsg(ChatMessageType.UNK_227, s"@CloakDisabledBy${flag.value}"))
-      }
-      player.Cloaked = false
-      false
-    }
+    val setCloaking = ops.setCloakState(player, isCloaking)
+    player.Cloaked = setCloaking
     maxCapacitorTick(jumpThrust)
     if (isMovingPlus && sessionLogic.terminals.usingMedicalTerminal.isDefined) {
       continent.GUID(sessionLogic.terminals.usingMedicalTerminal) match {

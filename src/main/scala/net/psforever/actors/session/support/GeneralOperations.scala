@@ -1786,6 +1786,25 @@ class GeneralOperations(
     (deployableEntity, tasking)
   }
 
+  def setCloakState(player: Player, expectorantCloakState: Boolean): Boolean = {
+    if (expectorantCloakState) {
+      val setToCloak = player.ExoSuit == ExoSuitType.Infiltration &&
+        (player.Carrying match {
+          case Some(flag) =>
+            sendResponse(ChatMsg(ChatMessageType.UNK_225, s"@CloakDisabledBy${flag.value}"))
+            false
+          case None =>
+            true
+        })
+      if (setToCloak && !player.Cloaked) {
+        sessionLogic.zoning.CancelZoningProcessWithDescriptiveReason("cancel_cloak")
+      }
+      setToCloak
+    } else {
+      expectorantCloakState
+    }
+  }
+
   override protected[session] def actionsToCancel(): Unit = {
     progressBarValue = None
     kitToBeUsed = None

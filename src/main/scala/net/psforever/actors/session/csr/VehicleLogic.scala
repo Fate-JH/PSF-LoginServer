@@ -59,7 +59,7 @@ class VehicleLogic(val ops: VehicleOperations, implicit val context: ActorContex
           case _ =>
             (pos, ang, vel, true)
         }
-        if (notMountedState) {
+        val setCloaking = if (notMountedState) {
           sessionLogic.updateBlockMap(obj, position)
           if (obj.DeploymentState != DriveState.Deployed) {
             obj.Velocity = velocity
@@ -69,10 +69,13 @@ class VehicleLogic(val ops: VehicleOperations, implicit val context: ActorContex
           if (obj.Definition.CanFly) {
             obj.Flying = is_flying //usually Some(7)
           }
-          obj.Cloaked = obj.Definition.CanCloak && is_cloaked
+          val setCloakingAs = ops.setCloakState(obj, is_cloaked)
+          obj.Cloaked = setCloakingAs
+          setCloakingAs
         } else {
           obj.Velocity = None
           obj.Flying = None
+          false
         }
         player.Position = position //convenient
         obj.Position = position
@@ -92,7 +95,7 @@ class VehicleLogic(val ops: VehicleOperations, implicit val context: ActorContex
             unk7,
             wheels,
             is_decelerating,
-            obj.Cloaked
+            setCloaking
           )
         ) //todo CachedMessage
         sessionLogic.squad.updateSquad()

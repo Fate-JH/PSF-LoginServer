@@ -93,7 +93,8 @@ class Vehicle(private val vehicleDef: VehicleDefinition)
       with Container
       with AuraContainer
       with MountableEntity
-      with InteriorAwareFromInteraction {
+      with InteriorAwareFromInteraction
+      with EntityCanCloak {
   interaction(new InteractWithForceDomeProtectionSeatedInVehicle)
   interaction(environment.interaction.InteractWithEnvironment(Seq(
     new WithEntrance(),
@@ -112,7 +113,6 @@ class Vehicle(private val vehicleDef: VehicleDefinition)
   private var decal: Int                          = 0
   private var trunkAccess: Option[PlanetSideGUID] = None
 
-  private var cloaked: Boolean                    = false
   private var flying: Option[Int]                 = None
   private var capacitor: Int                      = 0
   var protectedWhileZoning: Boolean               = false
@@ -185,13 +185,6 @@ class Vehicle(private val vehicleDef: VehicleDefinition)
   def Decal_=(logo: Int): Int = {
     decal = logo
     Decal
-  }
-
-  def Cloaked: Boolean = cloaked
-
-  def Cloaked_=(isCloaked: Boolean): Boolean = {
-    cloaked = isCloaked
-    Cloaked
   }
 
   def isFlying: Boolean = flying.nonEmpty

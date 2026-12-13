@@ -104,10 +104,8 @@ class GeneralLogic(val ops: GeneralOperations, implicit val context: ActorContex
     player.FacingYawUpper = yawUpper
     player.Crouching = isCrouching
     player.Jumping = isJumping
-    if (isCloaking && !player.Cloaked) {
-      sessionLogic.zoning.CancelZoningProcess()
-    }
-    player.Cloaked = player.ExoSuit == ExoSuitType.Infiltration && isCloaking
+    val setCloaking = ops.setCloakState(player, isCloaking)
+    player.Cloaked = setCloaking
     maxCapacitorTick(jumpThrust)
     if (isMovingPlus && sessionLogic.terminals.usingMedicalTerminal.isDefined) {
       continent.GUID(sessionLogic.terminals.usingMedicalTerminal) match {
@@ -150,7 +148,7 @@ class GeneralLogic(val ops: GeneralOperations, implicit val context: ActorContex
         isCrouching,
         isJumping,
         jumpThrust,
-        isCloaking,
+        setCloaking,
         isNotVisible,
         eagleEye
       )

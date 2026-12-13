@@ -40,7 +40,8 @@ class Player(var avatar: Avatar)
     with ZoneAware
     with InteriorAwareFromInteraction
     with AuraContainer
-    with MountableEntity {
+    with MountableEntity
+    with EntityCanCloak {
   interaction(new InteractWithForceDomeProtection())
   interaction(environment.interaction.InteractWithEnvironment(Seq(
     new WithEntrance(),
@@ -75,7 +76,6 @@ class Player(var avatar: Avatar)
   private var facingYawUpper: Float       = 0f
   private var crouching: Boolean          = false
   private var jumping: Boolean            = false
-  private var cloaked: Boolean            = false
   private var afk: Boolean                = false
   private var zoning: Zoning.Method       = Zoning.Method.None
 
@@ -407,13 +407,6 @@ class Player(var avatar: Avatar)
   def Jumping_=(jumped: Boolean): Boolean = {
     jumping = jumped
     Jumping
-  }
-
-  def Cloaked: Boolean = cloaked
-
-  def Cloaked_=(isCloaked: Boolean): Boolean = {
-    cloaked = isCloaked
-    Cloaked
   }
 
   def AwayFromKeyboard: Boolean = afk

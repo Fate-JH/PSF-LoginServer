@@ -8,8 +8,8 @@ import net.psforever.objects.serverobject.mount.Mountable
 import net.psforever.objects.zones.Zone
 import net.psforever.objects._
 import net.psforever.objects.zones.interaction.InteractsWithZone
-import net.psforever.packet.game.packets.{ChildObjectStateMessage, DeployRequestMessage, FrameVehicleStateMessage, PlanetsideAttributeMessage, ServerVehicleOverrideMsg, VehicleStateMessage, VehicleSubStateMessage}
-import net.psforever.types.DriveState
+import net.psforever.packet.game.packets.{ChatMsg, ChildObjectStateMessage, DeployRequestMessage, FrameVehicleStateMessage, PlanetsideAttributeMessage, ServerVehicleOverrideMsg, VehicleStateMessage, VehicleSubStateMessage}
+import net.psforever.types.{ChatMessageType, DriveState}
 
 trait VehicleFunctions extends CommonSessionInterfacingFunctionality {
   def ops: VehicleOperations
@@ -194,6 +194,28 @@ class VehicleOperations(
     serverVehicleControlVelocity = None
     vehicle.DeploymentState = DriveState.Mobile
     sendResponse(pkt)
+  }
+
+  def setCloakState(vehicle: Vehicle, expectorantCloakState: Boolean): Boolean = {
+    if (expectorantCloakState) {
+      val setToCloak = vehicle.Definition.CanCloak &&
+        (vehicle.Seats.values
+          .flatMap(_.occupants)
+          .find(_.Carrying.nonEmpty)
+          .flatMap(_.Carrying) match {
+          case Some(flag) =>
+            sendResponse(ChatMsg(ChatMessageType.UNK_225, s"@CloakDisabledBy${flag.value}"))
+            false
+          case None =>
+            true
+        })
+      if (setToCloak && !vehicle.Cloaked) {
+        sessionLogic.zoning.CancelZoningProcessWithDescriptiveReason("cancel_cloak")
+      }
+      setToCloak
+    } else {
+      expectorantCloakState
+    }
   }
 }
 

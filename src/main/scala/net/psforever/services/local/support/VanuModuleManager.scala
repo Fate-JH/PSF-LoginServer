@@ -347,10 +347,13 @@ object VanuModuleManager {
   }
 
   private def FacilityHasModuleBenefit(building: Building, flagType: CarriableFlag): Boolean = {
-    building
-//      .friendlyFunctionalNeighborhood()
-//      .flatMap(_.GetModuleCradles)
-      .GetModuleCradles
+    //hint: building.friendlyFunctionalNeighborhood()
+    FacilitiesHaveModuleBenefit(Seq(building), flagType)
+  }
+
+  private def FacilitiesHaveModuleBenefit(buildings: Seq[Building], flagType: CarriableFlag): Boolean = {
+    buildings
+      .flatMap(_.GetModuleCradles)
       .flatMap(_.captureFlag.map(_.ValidFlagType))
       .contains(flagType)
   }
@@ -564,11 +567,31 @@ class VanuModuleManager(zone: Zone) extends Actor {
   private var galaxyService: ActorRef = Default.Actor
 
   /** Display the module in cases where a carrier may be present */
-  private val displayModuleLogic: ModuleDisplayLogic = NormalDisplayLogic
+  private var displayModuleLogic: ModuleDisplayLogic = NormalDisplayLogic
+  Config.app.game.caverns.modules.moduleDisplayMode match {
+    case "nonpowered" | "unpowered" => NonPoweredDisplayLogic
+    case "mask" | "masked" => NonPoweredMaskLogic
+    case _ => NormalDisplayLogic
+  }
 
   override def preStart(): Unit = {
     super.preStart()
+    ChangeModuleDisplayMode(Config.app.game.caverns.modules.moduleDisplayMode)
     ServiceManager.serviceManager ! Lookup("galaxy")
+  }
+
+  /**
+   * The module display mode mainly manages how Vanu modules are rendered as either in-game entities and map icons.
+   * Changing the mode will adjust how modules are displayed as in-game entities whenever they are drawn or redrawn.
+   * Map icons for the modules will adjust to mode changes almost immediately.
+   * @param token string that describes the available modes
+   */
+  private def ChangeModuleDisplayMode(token: String): Unit = {
+    displayModuleLogic = token match {
+      case "nonpowered" | "unpowered" => NonPoweredDisplayLogic
+      case "mask" | "masked" => NonPoweredMaskLogic
+      case _ => NormalDisplayLogic
+    }
   }
 
   /* vanu module manager behavior patterns */
