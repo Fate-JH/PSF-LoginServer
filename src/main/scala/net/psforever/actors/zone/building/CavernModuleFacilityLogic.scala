@@ -1,4 +1,7 @@
+// Copyright (c) 2026 PSForever
+// SPDX-License-Identifier: AGPL-3.0-or-later
 package net.psforever.actors.zone.building
+
 import akka.actor.typed.Behavior
 import akka.actor.typed.scaladsl.ActorContext
 import net.psforever.actors.commands.NtuCommand

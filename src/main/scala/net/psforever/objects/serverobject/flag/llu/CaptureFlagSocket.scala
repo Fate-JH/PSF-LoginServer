@@ -1,10 +1,11 @@
+// Copyright (c) 2026 PSForever
+// SPDX-License-Identifier: AGPL-3.0-or-later
 package net.psforever.objects.serverobject.flag.llu
 
 import akka.actor.{ActorContext, Props}
 import net.psforever.objects.GlobalDefinitions
 import net.psforever.objects.serverobject.flag.base.{FlagSocket, FlagSocketDefinition, CarriableFlag}
 import net.psforever.types.Vector3
-
 
 /**
   * Represents the LLU sockets found within bases that require LLU hacks.

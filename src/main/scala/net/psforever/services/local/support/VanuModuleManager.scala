@@ -1,4 +1,5 @@
 // Copyright (c) 2026 PSForever
+// SPDX-License-Identifier: AGPL-3.0-or-later
 package net.psforever.services.local.support
 
 import akka.actor.typed.receptionist.Receptionist
@@ -568,11 +569,6 @@ class VanuModuleManager(zone: Zone) extends Actor {
 
   /** Display the module in cases where a carrier may be present */
   private var displayModuleLogic: ModuleDisplayLogic = NormalDisplayLogic
-  Config.app.game.caverns.modules.moduleDisplayMode match {
-    case "nonpowered" | "unpowered" => NonPoweredDisplayLogic
-    case "mask" | "masked" => NonPoweredMaskLogic
-    case _ => NormalDisplayLogic
-  }
 
   override def preStart(): Unit = {
     super.preStart()
