@@ -11,11 +11,11 @@ import net.psforever.objects.ce.{Deployable, DeployableCategory}
 import net.psforever.objects.guid.{GUIDTask, TaskWorkflow}
 import net.psforever.objects.serverobject.affinity.FactionAffinity
 import net.psforever.objects.serverobject.dome.ForceDomeControl
-import net.psforever.objects.serverobject.flag.base.CarriableFlag
+import net.psforever.objects.serverobject.flag.base.{CarriableFlag, CarriableModule, FlagCategory}
 import net.psforever.objects.serverobject.flag.module.{ModuleChargeState, VanuModule, VanuModuleNode}
 import net.psforever.objects.serverobject.{CommonMessages, PlanetSideServerObject}
 import net.psforever.objects.serverobject.hackable.Hackable
-import net.psforever.objects.serverobject.interior.Sidedness
+import net.psforever.objects.serverobject.interior.{InteriorAware, Sidedness}
 import net.psforever.objects.serverobject.structures.Building
 import net.psforever.objects.zones.Zone
 import net.psforever.packet.game.packets.{ChatMsg, SetChatFilterMessage}
@@ -251,6 +251,10 @@ class ChatLogic(val ops: ChatOperations, implicit val context: ActorContext) ext
         case "weaponlock" => customCommandZoneWeaponUnlock(session, params)
         case "forcedome" => customForceDomeCommand(session, params)
         case "setside" => customSetSidedness(session, params)
+        case "moduleadd" => customAddVanuModule(session, params)
+        case "moduleremove" => customRemoveVanuModule(session, params)
+        case "modulerm" => customRemoveVanuModule(session, params)
+        case "moduledrop" => customModuleDrop(params)
         case _ =>
           // command was not handled
           sendResponse(
@@ -602,168 +606,49 @@ class ChatLogic(val ops: ChatOperations, implicit val context: ActorContext) ext
   }
 
   private def commandAddVanuModule(session: Session, contents: String): Boolean = {
-    var usageMessage: Boolean = false
-    //1. params
     val params = ops.cliTokenization(contents)
-    val (moduleTypeOpt, chargedState, facilityOpt): (Option[CarriableFlag], Boolean, Option[String]) = (params.headOption, params.lift(1), params.lift(2)) match {
-      case (Some("help"), _, _) | (Some("usage"), _, _) |
-           (_, Some("help"), _) | (_, Some("usage"), _) |
-           (_, _, Some("help")) | (_, _, Some("usage")) =>
-        usageMessage = true
-        (None, false, None)
-      case (Some(moduleType), None, None) =>
-        (commandWhichVanuModule(moduleType), false, None)
-      case (Some(moduleType), Some("curr"), None) =>
-        (commandWhichVanuModule(moduleType), false, Some("curr"))
-      case (Some(moduleType), Some("self"), None) =>
-        (commandWhichVanuModule(moduleType), false, None)
-      case (Some(moduleType), Some("charged"), None) =>
-        (commandWhichVanuModule(moduleType), true, None)
-      case (Some(moduleType), facilityOpt, None) =>
-        (commandWhichVanuModule(moduleType), false, facilityOpt)
-      case (Some(moduleType), chargedOpt, facilityOpt) =>
-        chargedOpt match {
-          case Some(str) if str.equalsIgnoreCase("charged") =>
-            (commandWhichVanuModule(moduleType), true, facilityOpt)
-          case _ =>
-            usageMessage = true
-            (None, false, None)
-        }
-      case _ =>
-        usageMessage = true
-        (None, false, None)
+    //0.5. early usage message
+    var usageMessage: Boolean = params.lift(1) match {
+      case Some("help") | Some("usage") => true
+      case _ => false
     }
-    moduleTypeOpt match {
-      case Some(flagType) =>
-        //2. destination
-        val (lookingForCradle, cradleOpt): (Boolean, Option[VanuModuleNode]) = facilityOpt match {
-          case Some("curr") =>
-            //explicitly this facility
-            val cradle = FacilitiesByLocality(session.zone, player.Position.xy)
-              .flatMap(VanuModuleCradlesWithFlag(_, flagType))
-              .collectFirst { case o if o.captureFlag.isEmpty => o }
-            (true, cradle)
-          case Some("self") =>
-            //explicitly the player holds
-            (false, None)
-          case Some(facilityName) =>
-            //explicitly some facility
-            val cradle = FacilitiesByName(session.zone, facilityName)
-              .flatMap(VanuModuleCradlesWithFlag(_, flagType))
-              .collectFirst { case o if o.captureFlag.isEmpty => o }
-            (true, cradle)
-          case None =>
-            //indeterminate, player or facility
-            val cradle = FacilitiesByLocality(session.zone, player.Position.xy)
-              .flatMap(VanuModuleCradlesWithFlag(_, flagType))
-              .collectFirst { case o if o.captureFlag.isEmpty => o }
-            (false, cradle)
-        }
-        //3. deferred creation of module
-        lazy val module: VanuModule = {
-          val obj = new VanuModule(GlobalDefinitions.vanu_module, flagType)
-          if (chargedState) {
-            obj.Charged = ModuleChargeState.Charged
+    if (!usageMessage) {
+      //1. params
+      val moduleTypeOpt = params.headOption.flatMap(commandWhichVanuModule)
+      moduleTypeOpt match {
+        case Some(flagType) =>
+          //2. destination
+          val cradleOpt = moduleAddCheckFacilitiesForCradle(facilitiesByLocality(session.zone, player.Position.xy), flagType)
+          cradleOpt match {
+            case Some(cradle)
+              if VanuModuleManager.CradleIsFunctionalStatus(cradle) && cradle.ValidFlagType == flagType =>
+              //attempt to activate this spawner
+              session.zone.LocalEvents ! VanuModuleEnvelope(VanuModuleManager.TriggerSpawner(cradle))
+            case Some(cradle)
+              if VanuModuleManager.CradleIsFunctionalStatus(cradle) =>
+              //install in cradle
+              val module: VanuModule = new VanuModule(GlobalDefinitions.vanu_module, flagType)
+              TaskWorkflow.execute(VanuModuleManager.RegistrationBeforeTask(
+                session.zone,
+                module,
+                onVanuModuleSpawnPutInCradle(cradle, player)
+              ))
+            case Some(_) | None =>
+              //warn about inability to find suitable cradle
+              sendResponse(ChatMsg(ChatMessageType.UNK_227, "/moduleadd - can not find appropriate Vanu module receptacle"))
           }
-          obj
-        }
-        //4. complete
-        cradleOpt match {
-          case Some(cradle)
-            if VanuModuleManager.CradleIsFunctionalStatus(cradle) && cradle.ValidFlagType == flagType =>
-            //attempt to activate this spawner
-            session.zone.LocalEvents ! VanuModuleEnvelope(VanuModuleManager.TriggerSpawner(cradle))
-          case Some(cradle)
-            if VanuModuleManager.CradleIsFunctionalStatus(cradle) =>
-            //install in cradle
-            TaskWorkflow.execute(VanuModuleManager.RegistrationBeforeTask(
-              session.zone,
-              module,
-              onVanuModuleSpawnPutInCradle(cradle, player)
-            ))
-          case None if lookingForCradle =>
-            //warn about inability to find suitable cradle, give to player
-            sendResponse(ChatMsg(ChatMessageType.UNK_227, "/moduleadd - can not find appropriate Vanu module receptacle; player will hold it?"))
-            TaskWorkflow.execute(VanuModuleManager.RegistrationBeforeTask(
-              session.zone,
-              module,
-              onVanuModuleSpawnGiveToPlayer(player)
-            ))
-          case Some(_) =>
-            //give to player
-            sendResponse(ChatMsg(ChatMessageType.UNK_227, "/moduleadd - can not find appropriate Vanu module receptacle; player will hold it?"))
-            TaskWorkflow.execute(VanuModuleManager.RegistrationBeforeTask(
-              session.zone,
-              module,
-              onVanuModuleSpawnGiveToPlayer(player)
-            ))
-          case None =>
-            //give to player
-            TaskWorkflow.execute(VanuModuleManager.RegistrationBeforeTask(
-              session.zone,
-              module,
-              onVanuModuleSpawnGiveToPlayer(player)
-            ))
-        }
-      case None =>
-        //complain about wrong module type
-        sendResponse(ChatMsg(ChatMessageType.UNK_227, "/moduleadd - wrong Vanu module type"))
-        usageMessage = true
+
+        case None =>
+          //complain about wrong module type
+          sendResponse(ChatMsg(ChatMessageType.UNK_227, "/moduleadd - wrong Vanu module type"))
+          usageMessage = true
+      }
     }
+    //5. print usage message
     if (usageMessage) {
-      //borrowed from @CMT_ADD_VANUMODULE_usage
-      sendResponse(ChatMsg(ChatMessageType.UNK_227, "usage /moduleadd [bind|defender|energy|fortifier|vehicle|weapon] [charged] [<facility>|curr|self]"))
+      sendResponse(ChatMsg(ChatMessageType.UNK_227, "@CMT_ADD_VANUMODULE_usage"))
     }
     true
-  }
-
-  private def onVanuModuleSpawnPutInCradle(
-                                            cradle: VanuModuleNode,
-                                            player: Player
-                                          )
-                                          (
-                                            thisZone: Zone,
-                                            module: VanuModule
-                                          ): Unit = {
-    val events = thisZone.LocalEvents
-    val info = Config.app.game.caverns.modules.GetModuleInfo(thisZone.Number, VanuModule.GetType(module).value)
-    module.Charged = ModuleChargeState.Charged //must be charged for cradle
-    module.Zone = thisZone
-    module.Faction = player.Faction
-    module.Position = player.Position
-    module.Orientation = Vector3.z(player.Orientation.z)
-    module.WhichSide = player.WhichSide
-    module.SetRoamingTime(info.roamingTime)
-    events ! VanuModuleEnvelope(VanuModuleManager.TrackModuleInZone(module))
-    events ! VanuModuleEnvelope(VanuModuleManager.DropModule(module))
-    events ! VanuModuleEnvelope(VanuModuleManager.InstallModuleIntoCradle(cradle, module, player))
-  }
-
-  private def onVanuModuleSpawnGiveToPlayer(
-                                             player: Player
-                                           )
-                                           (
-                                             thisZone: Zone,
-                                             module: VanuModule
-                                           ): Unit = {
-    val events = thisZone.LocalEvents
-    val info = Config.app.game.caverns.modules.GetModuleInfo(thisZone.Number, VanuModule.GetType(module).value)
-    module.Zone = thisZone
-    module.Faction = player.Faction
-    module.Position = player.Position
-    module.Orientation = Vector3.z(player.Orientation.z)
-    module.WhichSide = player.WhichSide
-    module.SetRoamingTime(info.roamingTime)
-    events ! VanuModuleEnvelope(VanuModuleManager.TrackModuleInZone(module))
-    events ! VanuModuleEnvelope(VanuModuleManager.DropModule(module))
-    player.Carrying
-      .map { flag =>
-        sendResponse(ChatMsg(ChatMessageType.UNK_227, s"/moduleadd - player already carrying $flag"))
-        flag
-      }
-      .getOrElse {
-        events ! VanuModuleEnvelope(VanuModuleManager.PickUpModule(module, player))
-      }
   }
 
   private def commandRemoveVanuModule(session: Session, contents: String): Boolean = {
@@ -771,49 +656,28 @@ class ChatLogic(val ops: ChatOperations, implicit val context: ActorContext) ext
     //1. params
     val params = ops.cliTokenization(contents)
     val shouldBeModuleType = params.headOption
-    val (moduleTypeOpt, facilityOpt): (Option[CarriableFlag], Option[String]) = (shouldBeModuleType, params.lift(1)) match {
-      case (Some("help"), _) | (Some("usage"), _) |
-           (_, Some("help")) | (_, Some("usage")) =>
+    val moduleTypeOpt: Option[CarriableFlag] = shouldBeModuleType match {
+      case None | Some("help") | Some("usage") =>
         usageMessage = true
-        (None, None)
-      case (Some(moduleType), None) =>
-        (commandWhichVanuModule(moduleType), None)
-      case (Some(moduleType), Some("curr")) =>
-        (commandWhichVanuModule(moduleType), Some("curr"))
-      case (Some(moduleType), facilityOpt) =>
-        (commandWhichVanuModule(moduleType), facilityOpt)
-      case _ =>
-        usageMessage = true
-        (None, None)
+        None
+      case Some(moduleType) =>
+        commandWhichVanuModule(moduleType)
     }
     moduleTypeOpt match {
       case Some(flagType) =>
-        //2. find target
-        val cradleOpt: Option[VanuModuleNode] = facilityOpt match {
-          case Some("curr") =>
-            //explicitly this facility
-            FacilitiesByLocality(session.zone, player.Position.xy)
-              .flatMap(VanuModuleCradlesWithFlag(_, flagType))
-              .collectFirst { case o if o.captureFlag.exists(_.ValidFlagType == flagType) => o }
-          case Some(facilityName) =>
-            //explicitly some facility
-            FacilitiesByName(session.zone, facilityName)
-              .flatMap(VanuModuleCradlesWithFlag(_, flagType))
-              .collectFirst { case o if o.captureFlag.exists(_.ValidFlagType == flagType) => o }
-          case None =>
-            //indeterminate facility, but try this facility
-            FacilitiesByLocality(session.zone, player.Position.xy)
-              .flatMap(VanuModuleCradlesWithFlag(_, flagType))
-              .collectFirst { case o if o.captureFlag.exists(_.ValidFlagType == flagType) => o }
-        }
+        //2. find destination
+        val cradleOpt: Option[VanuModuleNode] = moduleRemoveCheckThisFacility(
+          facilitiesByLocality(session.zone, player.Position.xy),
+          flagType
+        )
         //3. complete
         cradleOpt match {
           case Some(cradle) =>
             //successfully remove the Vanu module from its cradle and deconstruct it
             val zone = session.zone
             val events = zone.LocalEvents
-            val module = cradle.captureFlag.get.asInstanceOf[VanuModule]
-            cradle.captureFlag = None
+            val module = cradle.CurrentFlag.get.asInstanceOf[VanuModule]
+            cradle.CurrentFlag = None
             if (cradle.ValidFlagType == CarriableFlag.VanuModuleCradle) {
               cradle.Owner.Actor ! BuildingActor.AmenityStateChange(cradle)
             }
@@ -839,9 +703,313 @@ class ChatLogic(val ops: ChatOperations, implicit val context: ActorContext) ext
     }
     if (usageMessage) {
       // borrowed from @CMT_REMOVE_VANUMODULE_usage
-      sendResponse(ChatMsg(ChatMessageType.UNK_227, "usage /moduleremove [bind|defender|energy|fortifier|vehicle|weapon] [<facility>|curr]"))
+      sendResponse(ChatMsg(ChatMessageType.UNK_227, "@CMT_REMOVE_VANUMODULE_usage"))
     }
     true
+  }
+
+  private def customAddVanuModule(session: Session, params: Seq[String]): Boolean = {
+    //1.1. early usage message
+    val (firstOpt, secondOpt) = (params.headOption, params.lift(1))
+    var usageMessage: Boolean = (firstOpt, secondOpt) match {
+      case (Some("help"), _) | (Some("usage"), _) | (_, Some("help")) | (_, Some("usage")) => true
+      case _ => false
+    }
+    if (!usageMessage) {
+      //1.2. params
+      val moduleTypeOpt = firstOpt.flatMap(commandWhichVanuModule)
+      moduleTypeOpt match {
+        case Some(flagType) =>
+          //1.2. params
+          val (chargedState, destinationOpt): (Boolean, Option[String]) = (params.lift(1), params.lift(2)) match {
+            case (None, None) =>
+              (false, None)
+            case (destOpt, Some(chargedStr))
+              if chargedStr.equalsIgnoreCase("charged") =>
+              (true, destOpt)
+            case (destOpt, Some(_)) =>
+              usageMessage = true
+              (false, destOpt)
+            case (destOpt, None) =>
+              (false, destOpt)
+            case _ =>
+              usageMessage = true
+              (false, None)
+          }
+          //2. destination
+          val (lookingForCradle, targetOpt): (Boolean, Option[PlanetSideServerObject]) = destinationOpt match {
+            case Some("curr") =>
+              //explicitly this facility
+              val cradle = moduleAddCheckFacilitiesForCradle(facilitiesByLocality(session.zone, player.Position.xy), flagType)
+              (true, cradle)
+            case Some("self" | "drop") =>
+              //explicitly, either the player holds it, or it's on the ground
+              (false, None)
+            case Some(name) =>
+              //explicitly some facility or another player
+              val cradle = moduleAddCheckFacilitiesForCradle(facilitiesByName(session.zone, name), flagType)
+                .orElse {
+                  continent.AllPlayers
+                    .filter(_.Name.equalsIgnoreCase(name))
+                    .find { p => p.isAlive && p.Carrying.isEmpty }
+                }
+              (cradle.exists(!_.isInstanceOf[Player]), cradle)
+            case None =>
+              //indeterminate, player or facility
+              val cradle = moduleAddCheckFacilitiesForCradle(facilitiesByLocality(session.zone, player.Position.xy), flagType)
+              (false, cradle)
+          }
+          //3. deferred creation of module
+          lazy val module: VanuModule = if (chargedState) {
+            {
+              val obj = new VanuModule(GlobalDefinitions.vanu_module, flagType)
+              obj.Charged = ModuleChargeState.Charged
+              obj
+            }
+          } else {
+            new VanuModule(GlobalDefinitions.vanu_module, flagType)
+          }
+          //4. complete
+          targetOpt match {
+            case Some(cradle: VanuModuleNode)
+              if VanuModuleManager.CradleIsFunctionalStatus(cradle) && cradle.ValidFlagType == flagType =>
+              //attempt to activate this spawner
+              session.zone.LocalEvents ! VanuModuleEnvelope(VanuModuleManager.TriggerSpawner(cradle))
+            case Some(cradle: VanuModuleNode)
+              if VanuModuleManager.CradleIsFunctionalStatus(cradle) =>
+              //install in cradle
+              TaskWorkflow.execute(VanuModuleManager.RegistrationBeforeTask(
+                session.zone,
+                module,
+                onVanuModuleSpawnPutInCradle(cradle, player)
+              ))
+            case Some(target: Player) =>
+              TaskWorkflow.execute(VanuModuleManager.RegistrationBeforeTask(
+                session.zone,
+                module,
+                onVanuModuleSpawnGiveToPlayer(target)
+              ))
+            case None
+              if destinationOpt.contains("drop") =>
+              //drop
+              TaskWorkflow.execute(VanuModuleManager.RegistrationBeforeTask(
+                session.zone,
+                module,
+                onVanuModuleSpawn(player)
+              ))
+            case None
+              if destinationOpt.contains("self") =>
+              TaskWorkflow.execute(VanuModuleManager.RegistrationBeforeTask(
+                session.zone,
+                module,
+                onVanuModuleSpawnGiveToPlayer(player)
+              ))
+            case _ if lookingForCradle =>
+              //warn about inability to find suitable cradle, give to player
+              sendResponse(ChatMsg(ChatMessageType.UNK_227, "!moduleadd - can not find appropriate Vanu module receptacle; player will hold it?"))
+              TaskWorkflow.execute(VanuModuleManager.RegistrationBeforeTask(
+                session.zone,
+                module,
+                onVanuModuleSpawnGiveToPlayer(player)
+              ))
+            case None =>
+              sendResponse(ChatMsg(ChatMessageType.UNK_227, s"!moduleadd - $destinationOpt is not a valid destination; dropping it on ground"))
+              TaskWorkflow.execute(VanuModuleManager.RegistrationBeforeTask(
+                session.zone,
+                module,
+                onVanuModuleSpawn(player)
+              ))
+          }
+        case None =>
+          //complain about wrong module type
+          sendResponse(ChatMsg(ChatMessageType.UNK_227, s"!moduleadd - wrong Vanu module type $firstOpt"))
+          usageMessage = true
+      }
+    }
+    //5. print usage message
+    if (usageMessage) {
+      //borrowed from @CMT_ADD_VANUMODULE_usage
+      sendResponse(ChatMsg(ChatMessageType.UNK_227, "usage !moduleadd bind|defender|energy|fortifier|vehicle|weapon [<facility>|<player>|curr|self|drop] [charged]"))
+    }
+    true
+  }
+
+  private def customRemoveVanuModule(session: Session, params: Seq[String]): Boolean = {
+    var usageMessage: Boolean = false
+    //1. params
+    val shouldBeModuleType = params.headOption
+    val (moduleTypeOpt, destinationOpt): (Option[CarriableFlag], Option[String]) = (shouldBeModuleType, params.lift(1)) match {
+      case (Some("help"), _) | (Some("usage"), _) |
+           (_, Some("help")) | (_, Some("usage")) =>
+        usageMessage = true
+        (None, None)
+      case (Some(moduleType), None) =>
+        (commandWhichVanuModule(moduleType), None)
+      case (Some(moduleType), Some("curr")) =>
+        (commandWhichVanuModule(moduleType), Some("curr"))
+      case (Some(moduleType), destOpt) =>
+        (commandWhichVanuModule(moduleType), destOpt)
+      case _ =>
+        usageMessage = true
+        (None, None)
+    }
+    moduleTypeOpt match {
+      case Some(flagType) =>
+        //2. find target
+        val targetOpt: Option[PlanetSideServerObject] = destinationOpt match {
+          case Some("curr") =>
+            //explicitly this facility
+            moduleRemoveCheckThisFacility(facilitiesByLocality(session.zone, player.Position.xy), flagType)
+          case Some(name) =>
+            //explicitly some facility or player
+            moduleRemoveCheckThisFacility(facilitiesByName(session.zone, name), flagType)
+              .orElse {
+                continent.AllPlayers
+                  .filter(_.Name.equalsIgnoreCase(name))
+                  .find { p => p.isAlive && p.Carrying.contains(FlagCategory.VanuModule) }
+              }
+          case None =>
+            //indeterminate facility, but try this facility, or this player
+            moduleRemoveCheckThisFacility(facilitiesByLocality(session.zone, player.Position.xy), flagType)
+              .orElse {
+                continent.AllPlayers
+                  .filter(_.Name.equalsIgnoreCase(player.Name))
+                  .find { p => p.isAlive && p.Carrying.contains(FlagCategory.VanuModule) }
+              }
+        }
+        //3. complete
+        targetOpt match {
+          case Some(cradle: VanuModuleNode) =>
+            //successfully remove the Vanu module from its cradle and deconstruct it
+            val zone = session.zone
+            val events = zone.LocalEvents
+            val module = cradle.CurrentFlag.get.asInstanceOf[VanuModule]
+            cradle.CurrentFlag = None
+            if (cradle.ValidFlagType == CarriableFlag.VanuModuleCradle) {
+              cradle.Owner.Actor ! BuildingActor.AmenityStateChange(cradle)
+            }
+            events ! VanuModuleEnvelope(VanuModuleManager.StopTrackingModule(module))
+            events ! MessageEnvelope(zone.id, ObjectDelete(module.GUID))
+            TaskWorkflow.execute(GUIDTask.unregisterObject(zone.GUID, module))
+          case Some(target: Player) =>
+            //successfully remove Vanu module from player carrying it
+            continent.LocalEvents ! VanuModuleEnvelope(VanuModuleManager.ModuleLostFromPlayersHands(target.Name))
+          case Some(_) =>
+            sendResponse(ChatMsg(ChatMessageType.UNK_227, "!moduleremove - discovered entity not supported"))
+          case None =>
+            //warn about inability to find cradle
+            sendResponse(ChatMsg(ChatMessageType.UNK_227, "!moduleremove - can not find appropriate occupied Vanu module receptacle"))
+        }
+
+      case None
+        if shouldBeModuleType.nonEmpty =>
+        //don't assume, raise complaint
+        sendResponse(ChatMsg(ChatMessageType.UNK_227, "!moduleremove - can not find Vanu module type to target"))
+
+      case None =>
+        usageMessage = true
+    }
+    if (usageMessage) {
+      // borrowed from @CMT_REMOVE_VANUMODULE_usage
+      sendResponse(ChatMsg(ChatMessageType.UNK_227, "usage !moduleremove bind|defender|energy|fortifier|vehicle|weapon [<facility>|<player>|curr"))
+    }
+    true
+  }
+
+  private def moduleAddCheckFacilitiesForCradle(
+                                                 testFacilities: Iterable[Building],
+                                                 flagType: CarriableFlag
+                                               ): Option[VanuModuleNode] = {
+    testFacilities
+      .filter(!_.GetCavernBenefitsFromModules().contains(flagType.asInstanceOf[CarriableModule].benefit))
+      .flatMap(vanuModuleCradlesWithFlag(_, flagType))
+      .collectFirst { case o if o.CurrentFlag.isEmpty => o }
+  }
+
+  private def moduleRemoveCheckThisFacility(
+                                             testFacilities: Iterable[Building],
+                                             flagType: CarriableFlag
+                                           ): Option[VanuModuleNode] = {
+    testFacilities
+      .flatMap(vanuModuleCradlesWithFlag(_, flagType))
+      .collectFirst { case o if o.CurrentFlag.exists(_.ValidFlagType == flagType) => o }
+  }
+
+  private def customModuleDrop(params: Seq[String]): Boolean = {
+    var usageMessage: Boolean = false
+    params.headOption match {
+      case Some("usage" | "help") =>
+        usageMessage = true
+      case Some(playerName) =>
+        val playerTargets = continent.AllPlayers.filter(_.Name.equalsIgnoreCase(playerName))
+        if (playerTargets.isEmpty) {
+          sendResponse(ChatMsg(ChatMessageType.UNK_227, s"!moduledrop - player $playerName is not found in zone"))
+        } else if (!playerTargets.exists(p => p.Carrying.contains(FlagCategory.VanuModule))) {
+          sendResponse(ChatMsg(ChatMessageType.UNK_227, s"!moduledrop - player $playerName not carrying a Vanu module"))
+        } else {
+          continent.LocalEvents ! VanuModuleEnvelope(VanuModuleManager.DropModuleFromPlayersHands(playerName))
+        }
+      case None
+        if player.Carrying.contains(FlagCategory.VanuModule) =>
+        sendResponse(ChatMsg(ChatMessageType.UNK_227, s"Check your keybinds.  You can drop a module without using custom commands."))
+        continent.LocalEvents ! VanuModuleEnvelope(VanuModuleManager.DropModuleFromPlayersHands(player.Name))
+      case None =>
+        usageMessage = true
+    }
+    if (usageMessage) {
+      sendResponse(ChatMsg(ChatMessageType.UNK_227, "usage !moduledrop <player>"))
+    }
+    true
+  }
+
+  private def onVanuModuleSpawn(
+                                 target: PlanetSideGameObject with FactionAffinity with InteriorAware
+                               )
+                               (
+                                 thisZone: Zone,
+                                 module: VanuModule
+                               ): Unit = {
+    val events = thisZone.LocalEvents
+    val info = Config.app.game.caverns.modules.GetModuleInfo(thisZone.Number, VanuModule.GetType(module).value)
+    module.Zone = thisZone
+    module.Faction = target.Faction
+    module.Position = target.Position
+    module.Orientation = Vector3.z(target.Orientation.z)
+    module.WhichSide = target.WhichSide
+    module.SetRoamingTime(info.roamingTime)
+    events ! VanuModuleEnvelope(VanuModuleManager.TrackModuleInZone(module))
+    events ! VanuModuleEnvelope(VanuModuleManager.DropModule(module))
+  }
+
+  private def onVanuModuleSpawnPutInCradle(
+                                            cradle: VanuModuleNode,
+                                            player: Player
+                                          )
+                                          (
+                                            thisZone: Zone,
+                                            module: VanuModule
+                                          ): Unit = {
+    module.Charged = ModuleChargeState.Charged //must be charged for cradle
+    onVanuModuleSpawn(player)(thisZone, module)
+    thisZone.LocalEvents ! VanuModuleEnvelope(VanuModuleManager.InstallModuleIntoCradle(cradle, module, player))
+  }
+
+  private def onVanuModuleSpawnGiveToPlayer(
+                                             player: Player
+                                           )
+                                           (
+                                             thisZone: Zone,
+                                             module: VanuModule
+                                           ): Unit = {
+    onVanuModuleSpawn(player)(thisZone, module)
+    player.Carrying
+      .map { flag =>
+        sendResponse(ChatMsg(ChatMessageType.UNK_227, s"/moduleadd - player already carrying $flag"))
+        flag
+      }
+      .getOrElse {
+        thisZone.LocalEvents ! VanuModuleEnvelope(VanuModuleManager.PickUpModule(module, player))
+      }
   }
 
   private def commandWhichVanuModule(str: String): Option[CarriableFlag] = {
@@ -856,7 +1024,7 @@ class ChatLogic(val ops: ChatOperations, implicit val context: ActorContext) ext
     }
   }
 
-  private def FacilitiesByLocality(zone: Zone, position: Vector3): Iterable[Building] = {
+  private def facilitiesByLocality(zone: Zone, position: Vector3): Iterable[Building] = {
     zone.blockMap
       .sector(position, range = 50f)
       .buildingList
@@ -866,11 +1034,11 @@ class ChatLogic(val ops: ChatOperations, implicit val context: ActorContext) ext
       }
   }
 
-  private def FacilitiesByName(zone: Zone, facilityName: String): Iterable[Building] = {
+  private def facilitiesByName(zone: Zone, facilityName: String): Iterable[Building] = {
     zone.Buildings.values.find(_.Name.equalsIgnoreCase(facilityName))
   }
 
-  private def VanuModuleCradlesWithFlag(building: Building, target: CarriableFlag): Iterable[VanuModuleNode] = {
+  private def vanuModuleCradlesWithFlag(building: Building, target: CarriableFlag): Iterable[VanuModuleNode] = {
     building
       .GetAllModuleReceptacles
       .filter(cradle => cradle.ValidFlagType == target || cradle.ValidFlagType == CarriableFlag.VanuModuleCradle)

@@ -11,11 +11,7 @@ import net.psforever.types.{PlanetSideEmpire, Vector3}
  * Represent a special entity that is carried by the player in certain circumstances.
  * The entity is not a piece of `Equipment` so it does not go into the holsters,
  * does not into the player's inventory,
- * and is not carried in or manipulated by the player's hands.
- * The different game elements it simulates are:
- * a facility's lattice logic unit (LLU),
- * the cavern modules,
- * and the rabbit ball (special game mode).
+ * and is not carried in or manipulated by the player's hands (slots).
  */
 trait IsAFlag
     extends DesignatedFlagType
@@ -32,6 +28,11 @@ trait IsAFlag
   def InitialSpawnTime: Long
 }
 
+/**
+ * The base type of all special carriable flags.
+ * @param fDef description of the flag
+ * @param validFlagType type of flag
+ */
 class Flag(fDef: FlagDefinition, validFlagType: CarriableFlag)
     extends PlanetSideGameObject
       with FactionAffinity

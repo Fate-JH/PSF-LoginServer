@@ -18,7 +18,7 @@ import scala.concurrent.duration._
   */
 object EventEnvelopeAssertions {
   /** Routing data and payload extracted from a single message envelope. */
-  type FlatEnvelope = (String, PlanetSideGUID, Any)
+  type FlatEnvelope = (String, Set[PlanetSideGUID], Any)
 
   /** Unwraps nested bundles and extracts the channel, filter, and payload of each envelope. */
   def flatten(received: Iterable[Any]): Seq[FlatEnvelope] = received.toSeq.flatMap(flattenOne)

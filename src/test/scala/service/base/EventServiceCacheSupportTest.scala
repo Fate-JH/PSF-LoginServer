@@ -28,7 +28,7 @@ object EventServiceCacheSupportTest {
                                               supportMessage: Any
                                             ) extends CachedGenericEventEnvelope with GenericSupportEnvelope {
     assert(guid != Default.GUID0, "can not cache message under default GUID")
-    def filter: PlanetSideGUID = Default.GUID0
+    def filter: Set[PlanetSideGUID] = Set(Default.GUID0)
     def supportLabel: String = "supportActor"
   }
 

@@ -42,24 +42,24 @@ class VanuModuleCradleControl(obj: VanuModuleNode)
   override def captureTerminalIsResecured(terminal: CaptureTerminal): Unit = {
     //if the module is no longer faction-aligned with the cradle/facility, destroy it; no freebies
     //if the facility has gone neutral, destroy it regardless of faction-alignment
-    obj.captureFlag.collect { case flag: VanuModule
+    obj.CurrentFlag.collect { case flag: VanuModule
       if flag.FlagFaction != obj.Faction || terminal.Faction == PlanetSideEmpire.NEUTRAL =>
       TryDestroyModuleInCradle(flag)
     }
   }
 
   private def TryDestroyModuleInCradle(): Unit = {
-    obj.captureFlag.collect { case module: VanuModule =>
+    obj.CurrentFlag.collect { case module: VanuModule =>
       TryDestroyModuleInCradle(module)
     }
   }
 
   private def TryDestroyModuleInCradle(module: VanuModule): Unit = {
-    obj.Zone.LocalEvents ! VanuModuleEnvelope(VanuModuleManager.ModuleLost(module))
+    obj.Zone.LocalEvents ! VanuModuleEnvelope(VanuModuleManager.ModuleLostWhileInstalled(module))
   }
 
   private def TryFreeModuleFromCradle(): Unit = {
-    obj.captureFlag.foreach { _ =>
+    obj.CurrentFlag.foreach { _ =>
       obj.Zone.LocalEvents ! VanuModuleEnvelope(VanuModuleManager.FreeModuleFromCradle(obj))
     }
   }

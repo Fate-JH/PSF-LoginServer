@@ -180,7 +180,7 @@ class Building(
 
   def GetFlag: Option[OwnedFlag] = {
     GetFlagSocket match {
-      case Some(socket) => socket.captureFlag
+      case Some(socket) => socket.CurrentFlag
       case None => None
     }
   }
@@ -199,7 +199,7 @@ class Building(
 
   def GetCavernBenefitsFromModules(): Set[CavernBenefit] = {
     GetModuleCradles
-      .flatMap(_.captureFlag.map(_.ValidFlagType))
+      .flatMap(_.CurrentFlag.map(_.ValidFlagType))
       .collect { case obj: CarriableModule => obj.benefit }
   }
 
@@ -238,7 +238,7 @@ class Building(
       friendlyFunctionalNeighborhood()
         .toSeq
         .flatMap(_.GetModuleCradles)
-        .flatMap(_.captureFlag)
+        .flatMap(_.CurrentFlag)
         .collect { case module: VanuModule =>
           (module, module.ValidFlagType.asInstanceOf[CarriableModule].benefit)
         }
@@ -326,7 +326,7 @@ class Building(
       if (generatorState != PlanetSideGeneratorState.Destroyed && faction != PlanetSideEmpire.NEUTRAL && !CaptureTerminalIsHacked) {
         val info = Config.app.game.caverns.modules
         //benefits from local modules (guaranteed)
-        val modules = GetModuleCradles.flatMap(_.captureFlag)
+        val modules = GetModuleCradles.flatMap(_.CurrentFlag)
         val (benefitsFromModules, durationOfBenefitsFromModules) = modules.collect { case module: VanuModule =>
           val benefit = module.ValidFlagType.asInstanceOf[CarriableModule].benefit
           val remainingTime = module.GetRemainingExpirationTime(

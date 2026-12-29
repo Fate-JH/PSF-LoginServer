@@ -61,6 +61,7 @@ object ModuleIconPulseColor extends IntEnum[ModuleIconPulseColor] {
 
   implicit val codec: Codec[ModuleIconPulseColor] = uint2.xmap(
     {
+      case 2 => Green
       case 3 => Black
       case _ => Red
     },

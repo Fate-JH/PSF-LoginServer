@@ -2,74 +2,19 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package net.psforever.objects.serverobject.flag.base
 
-import net.psforever.objects.PlanetSideGameObject
-import net.psforever.objects.serverobject.environment.{EnvironmentAttribute, EnvironmentTrait}
-import net.psforever.objects.serverobject.environment.interaction.InteractWithEnvironment
-import net.psforever.objects.serverobject.flag.module.VanuModule
 import net.psforever.objects.serverobject.interior.TraditionalInteriorAware
-import net.psforever.objects.serverobject.structures.{Building, WarpGate}
-import net.psforever.objects.zones.{Zone, ZoneAware}
-import net.psforever.objects.zones.interaction.InteractsWithZone
-import net.psforever.services.local.support.{CaptureEnvelope, HackCaptureActor, VanuModuleEnvelope, VanuModuleManager}
-import net.psforever.types.{PlanetSideGUID, Vector3}
+import net.psforever.objects.serverobject.structures.Building
+import net.psforever.objects.zones.ZoneAware
 
-object OwnedFlag {
-  /**
-   * na
-   * @param flagGuid flag that may exist
-   * @param target evaluate this to determine if to continue with this loss
-   */
-  def ReasonToLoseFlagViolently(
-                                 zone: Zone,
-                                 flagGuid: Option[PlanetSideGUID],
-                                 target: PlanetSideGameObject with InteractsWithZone
-                               ): Boolean = {
-    zone
-      .GUID(flagGuid)
-      .collect {
-        case flag: VanuModule
-          if LoseFlagViolentlyToEnvironment(target, Set(EnvironmentAttribute.Water, EnvironmentAttribute.Lava, EnvironmentAttribute.Death)) =>
-          zone.LocalEvents ! VanuModuleEnvelope(VanuModuleManager.ModuleLost(flag))
-          true
-        case flag: OwnedFlag
-          if flag.ValidFlagType == CarriableFlag.CaptureFlag &&
-            LoseFlagViolentlyToEnvironment(target, Set(EnvironmentAttribute.Water, EnvironmentAttribute.Lava, EnvironmentAttribute.Death)) /*||
-            LoseFlagViolentlyToWarpGateEnvelope(zone, target)*/ =>
-          flag.Destroyed = true
-          zone.LocalEvents ! CaptureEnvelope(HackCaptureActor.FlagLost(flag))
-          true
-      }
-      .getOrElse(false)
-  }
-
-  def LoseFlagViolentlyToEnvironment(
-                                      target: PlanetSideGameObject with InteractsWithZone,
-                                      deniedEnvironments: Set[EnvironmentTrait]
-                                    ): Boolean = {
-    target
-      .interaction()
-      .collectFirst { case env: InteractWithEnvironment => env.OngoingInteractions }
-      .map(_.intersect(deniedEnvironments))
-      .getOrElse(Set())
-      .nonEmpty
-  }
-
-  def LoseFlagViolentlyToWarpGateEnvelope(
-                                           zone: Zone,
-                                           target: PlanetSideGameObject with InteractsWithZone
-                                         ): Boolean = {
-    val position = target.Position
-    zone
-      .blockMap
-      .sector(position, range = 10f)
-      .buildingList
-      .collectFirst {
-        case gate: WarpGate if Vector3.DistanceSquared(position, gate.Position) < math.pow(gate.Definition.SOIRadius, 2f) => gate
-      }
-      .nonEmpty
-  }
-}
-
+/**
+ * A type of flag that juggles two counts of knowledge of a facility.
+ * The "owner" of the flag is the same as the `Owner` of an `Amenity`,
+ * but interpreted through the concept of a flag's ability to be carried around.
+ * The "target" of the flag is an expression of the facility in which a flag shares a non-"owner" relationship
+ * such as where it anticipates installation (lattice logic unit) or where it is currently installed (Vanu module).
+ * @param fDef description of the flag
+ * @param validFlagType type of flag
+ */
 class OwnedFlag(private val fDef: FlagDefinition, validFlagType: CarriableFlag)
   extends Flag(fDef, validFlagType)
     with ZoneAware

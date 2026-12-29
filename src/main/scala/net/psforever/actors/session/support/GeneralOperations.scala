@@ -5,6 +5,7 @@ import akka.actor.{ActorContext, ActorRef, Cancellable, typed}
 import net.psforever.objects.avatar.AvatarBot
 import net.psforever.objects.serverobject.containable.Containable
 import net.psforever.objects.serverobject.doors.Door
+import net.psforever.objects.serverobject.flag.FlagInteractions
 import net.psforever.objects.serverobject.flag.base.{CarriableFlag, FlagCategory, OwnedFlag}
 import net.psforever.objects.serverobject.flag.module.{VanuModule, VanuModuleNode}
 import net.psforever.objects.serverobject.interior.Sidedness
@@ -469,25 +470,7 @@ class GeneralOperations(
     }
   }
 
-  def dropSpecialSlotItemWhenZoning(): Unit = {
-    specialItemSlotGuid.foreach { guid =>
-      continent.GUID(guid) match {
-        case Some(_: VanuModule) =>
-          () // should be okay to carry this between zones
-        case Some(llu: OwnedFlag)
-          if llu.ValidFlagType.category == FlagCategory.CaptureFlag =>
-          sessionLogic.zoning.spawn.interimSpecialCarryFlag = None
-          dropLatticeLogicUnit(llu)
-        case None =>
-          failToDropFlagCleanup(category = "special carry item", reason = s"it doesn't exist?  GUID: $guid")
-        case Some(o) =>
-          // some flag that we do not support (yet) or do not drop
-          failToDropFlag(category = s"${o.Definition.Name}", reason = "it should be okay to carry this between zones?")
-      }
-    }
-  }
-
-  def dropSpecialSlotItem(): Unit = {
+  private[session] def dropSpecialSlotItem(): Unit = {
     specialItemSlotGuid.foreach { guid =>
       continent.GUID(guid) match {
         case Some(module: VanuModule) =>
@@ -503,7 +486,7 @@ class GeneralOperations(
     }
   }
 
-  private def dropLatticeLogicUnit(llu: OwnedFlag): Unit = {
+  private[session] def dropLatticeLogicUnit(llu: OwnedFlag): Unit = {
     val guid = llu.GUID
     llu.Carrier match {
       case Some(carrier) if carrier.GUID == player.GUID =>
@@ -533,7 +516,7 @@ class GeneralOperations(
               }
           }
         }
-        if (!OwnedFlag.ReasonToLoseFlagViolently(continent, Some(guid), player)) {
+        if (!FlagInteractions.ReasonToLoseFlagViolently(continent, Some(guid), player)) {
           continent.LocalEvents ! FlagEnvelope(CaptureFlagManager.DropFlag(llu))
         }
       case Some(otherCarrier) =>
@@ -554,12 +537,12 @@ class GeneralOperations(
       case None =>
         failToDropFlagCleanup(category = "vanu module", reason = "nobody is holding it")
     }
-//    if (!OwnedFlag.ReasonToLoseFlagViolently(continent, Some(guid), player)) {
+//    if (!FlagInteractions.ReasonToLoseFlagViolently(continent, Some(guid), player)) {
 //      continent.LocalEvents ! VanuModuleEnvelope(VanuModuleManager.DropFlag(module))
 //    }
   }
 
-  private def failToDropFlagCleanup(category: String, reason: String): Unit = {
+  private[session] def failToDropFlagCleanup(category: String, reason: String): Unit = {
     sessionLogic.zoning.spawn.interimSpecialCarryFlag = None
     specialItemSlotGuid = None
     player.Carrying = None
@@ -1632,7 +1615,7 @@ class GeneralOperations(
   }
 
   def handleUseVanuModuleNode(obj: VanuModuleNode): Unit = {
-    obj.captureFlag
+    obj.CurrentFlag
       .orElse(continent.GUID(specialItemSlotGuid))
       .collect { case v: VanuModule => v } match {
       case Some(flag) if obj.ValidFlagType == CarriableFlag.VanuModuleCradle =>
@@ -1644,7 +1627,7 @@ class GeneralOperations(
   }
 
   private def handleUseVanuModuleCradle(obj: VanuModule, cradle: VanuModuleNode): Unit = {
-    cradle.captureFlag match {
+    cradle.CurrentFlag match {
       case Some(flag)
         if (flag eq obj) && cradle.Owner.asInstanceOf[Building].CaptureTerminalIsHacked =>
         lastEntityInteractedWith = Some(obj.GUID)
@@ -1660,7 +1643,7 @@ class GeneralOperations(
     if (player.ZoningRequest != Zoning.Method.None) {
       sessionLogic.zoning.CancelZoningProcessWithDescriptiveReason("cancel_use")
     }
-    if (!obj.isInstalled && obj.Charged.value && cradle.captureFlag.isEmpty) { // can be installed in first place
+    if (!obj.isInstalled && obj.Charged.value && cradle.CurrentFlag.isEmpty) { // can be installed in first place
       specialItemSlotGuid match {
         case Some(guid) if guid == obj.GUID && player.Carrying.contains(obj.ValidFlagType.category) =>
           ()

@@ -63,7 +63,7 @@ object VanuModuleManager {
 
   final case class ModuleSpawnerReady(obj: VanuModuleNode) extends Command
 
-  final case class ModuleSpawnerUnready(obj: VanuModuleNode) extends Command
+  //final case class ModuleSpawnerUnready(obj: VanuModuleNode) extends Command
 
   final case class NewModuleInZone(module: VanuModule, player: Player) extends Command
 
@@ -77,6 +77,8 @@ object VanuModuleManager {
 
   final case class DropModule(flag: VanuModule) extends Command
 
+  final case class DropModuleFromPlayersHands(playerNane: String) extends Command
+
   final case class PickupModuleFromCradle(spawner: VanuModuleNode, player: Player) extends Command
 
   final case class PickUpModule(flag: VanuModule, player: Player) extends Command
@@ -86,6 +88,10 @@ object VanuModuleManager {
   final case class ChargeModule(module: VanuModule) extends Command
 
   final case class ModuleLost(module: VanuModule) extends Command
+
+  final case class ModuleLostWhileInstalled(module: VanuModule) extends Command
+
+  final case class ModuleLostFromPlayersHands(playerNane: String) extends Command
 
   final case class ModuleFacilityLost(facility: Building) extends Command
 
@@ -347,15 +353,29 @@ object VanuModuleManager {
     )
   }
 
+  /**
+   * Determine if the given facility has a Vanu module installed, as indicated by its flag type.
+   * @param building facility being tested
+   * @param flagType flag's indicator
+   * @return `true`, if the target facility has the specific flag installed;
+   *         `false`, otherwise
+   */
   private def FacilityHasModuleBenefit(building: Building, flagType: CarriableFlag): Boolean = {
-    //hint: building.friendlyFunctionalNeighborhood()
     FacilitiesHaveModuleBenefit(Seq(building), flagType)
   }
 
+  /**
+   * Determine if any of the listed facilities have a Vanu module installed, as indicated by its flag type.
+   * @param buildings facilities being tested
+   * @param flagType flag's indicator
+   * @return `true`, if any of the target facilities have the specific flag installed;
+   *         `false`, otherwise
+   */
   private def FacilitiesHaveModuleBenefit(buildings: Seq[Building], flagType: CarriableFlag): Boolean = {
+    //hint: building.friendlyFunctionalNeighborhood()
     buildings
       .flatMap(_.GetModuleCradles)
-      .flatMap(_.captureFlag.map(_.ValidFlagType))
+      .flatMap(_.CurrentFlag.map(_.ValidFlagType))
       .contains(flagType)
   }
 
@@ -490,15 +510,14 @@ object VanuModuleManager {
  * <br>
  * <h3>DEMO</h3>
  * All modules start as constructed in their appropriate spawners during a module rotation event.
- * The modules are marked as DEMO which means they are seen as being CHARGED,
- * revealing the characteristic color of their pulsation which reveals their functionality.
+ * The modules are marked as DEMO which means they ar to be seen as CHARGED, even when really non-powered.
+ * The phase only lasts as long as the module is installed in this cradle and is changed upon removal.
  * If the module is not removed from the spawning cradle before the next module rotation event,
  * it will be deconstructed quietly.<br>
  * <br>
  * <h3>NONPOWERED</h3>
  * Once a player removes it from the spawning cradle and is holding it,
- * the module will be switched from being DEMO to be NONPOWERED,
- * a state that conceals the nature of the module with an off-white halation effect.
+ * the module will be switched from being DEMO to be NONPOWERED.
  * The module is assigned a roaming timer that determines how long it can survive outside of a cradle in the caverns.
  * If a NONPOWERED module attempts to be removed from the cavern, it will be quietly deconstructed in a denied transfer.<br>
  * <br>
@@ -507,19 +526,18 @@ object VanuModuleManager {
  * The expiration timer will be set and the module will beep periodically, indicating the EXPIRATION status.
  * At this point, various actions that can be performed on the module have a chance of causing the module to explode.
  * While the explosion is on an inevitable timer,
- * the chance of the module exploding before that increases the closer it is to exploding
+ * the chance of the module exploding before that increases the closer the timer is to zero
  * and the number of attempted risky actions that did not cause the module to explode.
  * Damageable things near the module will be damaged in the explosion, of course, with players dying from it.<br>
  * <br>
  * <h3>CHARGING, CHARGED</h3>
  * Taking the module to a staple of the cavern zone in which they are typically spawned - the cavern core beam -
- * states a smaller loop process that transforms the NONPOWERED state or EXPIRATION state module to start CHARGING.
+ * starts a smaller loop process that transforms a NONPOWERED state module or an EXPIRATION state module to CHARGING.
  * After a time, the module will transition from the CHARGING state to a CHARGED state.
- * The true functionality of the module, concealed by being NONPOWERED, will be revealed again in the CHARGED state
- * and the concealing off-white halation effect will yield to a colored halation characteristic to the module.
  * The CHARGED module continues to use whatever roaming time remains on its clock while it stays in the same cavern.
- * If it is removed from the cavern in this state, and it can switch zones safely in this state,
- * then the roaming time is set to a fully renewed time.<br>
+ * It can switch zones safely in this state,
+ * and if it is removed from the cavern in this state,
+ * then the roaming time is set to a fully renewed countdown.<br>
  * <br>
  * If an EXPIRATION state module transitions to CHARGED through the aforementioned process,
  * it will continue to use the abbreviated EXPIRATION roaming time until it is transported out of the spawning zone.
@@ -528,24 +546,13 @@ object VanuModuleManager {
  * <br>
  * <h3>INSTALLED</h3>
  * Once the module has escaped the spawning cavern,
- * it's roaming time is renewed,
- * and it must be taken to a major facility where it is to be installed into an available module receptacle in the lobby.
+ * it must be taken to a major facility where it is to be installed into an available module receptacle in the lobby.
  * The first time the module is installed, it is assigned a maximum installation time and its roaming time is disabled.
  * It will now grant cavern benefits to that major facility and all lattice-connected major facilities.
  * It will not regain roaming time unless it is removed again from the cradle.
- * Every subsequent cradle installation reuses that same installation expiration timer,
+ * Every subsequent cradle installation reuses that same ongoing installation expiration timer,
  * giving the module a maximum lifespan from this point on.
- * It will not lose installation expiration time unless it becomes roaming,
- * it expires while roaming,
- * then is either reinstalled into another cradle or explodes.<br>
- * <br>
- * When placed into that lobby cradle, it will be locked into the said cradle and can not be removed casually
- * save for situations where the facility is hacked.
- * When the facility is hacked, the module's benefits will be muted but it will remain installed.
- * When hacked it becomes available for being removed the cradle, either for safety or through theft.
- * If the facility formally changes factional hands, ore loses power, the modules are quietly deconstructed.
- * If the installation expiration time passes,
- * the module will quietly deconstruct if installed or shift back to a normal EXPIRATION state if uninstalled.<br>
+ * It will not lose installation expiration time unless it transitions to EXPIRATION due to roaming.<br>
  * <br>
  * <h3>END</h3>
  * As mentioned above, a module will end its existence in one of two ways as per its lifecycle.
@@ -590,56 +597,74 @@ class VanuModuleManager(zone: Zone) extends Actor {
     }
   }
 
-  /* vanu module manager behavior patterns */
+  /* vanu module manager behavior mixins */
 
-  def receive: Receive = setupBehaviorGalaxy
-
-  private val AddRemoveCradles: Receive = {
+  private val addCradlesMixin: Receive = {
     case ModuleSpawnerReady(spawner) =>
       addSpawner(spawner)
-
-    case ModuleSpawnerUnready(spawner) =>
-      removeSpawner(spawner)
   }
 
-  private val setupBehaviorGalaxy: Receive = AddRemoveCradles.orElse {
-    case LookupResult("galaxy", endpoint) =>
-      galaxyService = endpoint
-      context.become(setupBehaviorModuleRotation)
-      ServiceManager.receptionist ! Receptionist.Find(
-        VanuModuleRotationService.VanuModuleRotationServiceKey,
-        context.self.toTyped
-      )
-
-    case _ => ()
+  private val addCradlesTestForSpawnerMixin: Receive = {
+    case ModuleSpawnerReady(spawner) =>
+      addSpawner(spawner)
+      if (spawner.ValidFlagType != CarriableFlag.VanuModuleCradle) {
+        context.become(standardInteractivityStandBy)
+        ServiceManager.receptionist ! Receptionist.Find(
+          VanuModuleRotationService.VanuModuleRotationServiceKey,
+          context.self.toTyped
+        )
+      }
   }
 
-  private val setupBehaviorModuleRotation: Receive = AddRemoveCradles.orElse {
+  private val setupBehaviorModuleRotationMixin: Receive = {
     case VanuModuleRotationService.VanuModuleRotationServiceKey.Listing(listings) =>
       val manager = listings.head
       manager ! VanuModuleRotationService.KeepUpdated(zone.id, self)
-      context.become(setInitialSpawners)
-
-    case _ => ()
+      context.become(standardInteractivityWithSpawners)
   }
 
-  private val setInitialSpawners: Receive = AddRemoveCradles.orElse {
+  private val spawnersMixin: Receive = {
     case VanuModuleRotationService.CurrentModulesAvailable(currentlyAvailableModules) =>
       cradles
         .filter(o => currentlyAvailableModules.contains(o.ValidFlagType))
         .foreach(trySpawnModuleInCradle)
-      context.become(standardRotation)
 
-    case _ => ()
-  }
-
-  private val standardRotation: Receive = AddRemoveCradles.orElse {
     case VanuModuleRotationService.RotationHasOccurred(previousModules, currentlyAvailableModules) =>
       rotationHasOccurred(previousModules, currentlyAvailableModules)
 
     case TriggerSpawner(cradle) =>
       tryToAddAndTriggerSpawner(cradle)
+  }
 
+  /* vanu module manager behavior patterns */
+  /*
+  1. setupBehaviorWaitForGalaxy
+  2. LookupResult -> standardInteractivityStandBy
+    a. Listing -> standardInteractivityWithSpawners
+  3. LookupResult -> standardInteractivityNormalZone
+    a. ModuleSpawnerReady -> standardInteractivityStandBy
+    b. Listing -> standardInteractivityWithSpawners
+   */
+
+  def receive: Receive = setupBehaviorWaitForGalaxy
+
+  private val setupBehaviorWaitForGalaxy: Receive = addCradlesMixin.orElse {
+    case LookupResult("galaxy", endpoint) =>
+      galaxyService = endpoint
+      if (cradles.exists(_.ValidFlagType != CarriableFlag.VanuModuleCradle)) {
+        context.become(standardInteractivityStandBy)
+        ServiceManager.receptionist ! Receptionist.Find(
+          VanuModuleRotationService.VanuModuleRotationServiceKey,
+          context.self.toTyped
+        )
+      } else {
+        context.become(standardInteractivityNormalZone)
+      }
+
+    case _ => ()
+  }
+
+  private val standardInteractivity: Receive = {
     case NewModuleInZone(module, host) =>
       newModuleInZone(module, host)
 
@@ -661,6 +686,9 @@ class VanuModuleManager(zone: Zone) extends Actor {
     case DropModule(flag) =>
       dropModule(flag)
 
+    case DropModuleFromPlayersHands(playerName) =>
+      findTrackedModuleInPlayersHands(playerName).foreach(dropModule)
+
     case PickUpModule(flag, player) =>
       pickUpModule(flag, player)
 
@@ -676,6 +704,12 @@ class VanuModuleManager(zone: Zone) extends Actor {
     case ModuleLost(flag) =>
       startModuleCleanup(flag)
 
+    case ModuleLostWhileInstalled(module) =>
+      moduleLostWhileInstalled(module)
+
+    case ModuleLostFromPlayersHands(playerName) =>
+      findTrackedModuleInPlayersHands(playerName).foreach(startModuleCleanup)
+
     case ModuleFacilityLost(facility) =>
       moduleFacilityLost(facility)
 
@@ -684,6 +718,20 @@ class VanuModuleManager(zone: Zone) extends Actor {
 
     case _ => ()
   }
+
+  private val standardInteractivityNormalZone: Receive =
+    addCradlesTestForSpawnerMixin
+      .orElse(standardInteractivity)
+
+  private val standardInteractivityStandBy: Receive =
+    addCradlesMixin
+      .orElse(setupBehaviorModuleRotationMixin)
+      .orElse(standardInteractivity)
+
+  private val standardInteractivityWithSpawners: Receive =
+    addCradlesMixin
+      .orElse(spawnersMixin)
+      .orElse(standardInteractivity)
 
   /* vanu module receptacle support */
 
@@ -699,25 +747,25 @@ class VanuModuleManager(zone: Zone) extends Actor {
       .getOrElse {
         log.debug(s"added spawner #${spawnerGuid.guid}")
         cradles = cradles :+ spawner
-        spawner.captureFlag.collect { case o: VanuModule => trackModule(o) }
+        spawner.CurrentFlag.collect { case o: VanuModule => trackModule(o) }
       }
   }
 
-  /**
-   * A Vanu module spawner is asked to be forgotten by this manager.
-   * If there is a module in the spawning receptacle at the time, stop tracking it.
-   * @param spawner Vanu module receptacle
-   */
-  private def removeSpawner(spawner: VanuModuleNode): Unit = {
-    val spawnerGuid = spawner.GUID
-    cradles.indexWhere(_.GUID == spawnerGuid) match {
-      case -1 => ()
-      case index =>
-        log.debug(s"removed spawner #${spawnerGuid.guid}")
-        cradles = cradles.take(index) ++ cradles.drop(index + 1)
-        spawner.captureFlag.collect { case o: VanuModule => untrackModule(o) }
-    }
-  }
+//  /**
+//   * A Vanu module spawner is asked to be forgotten by this manager.
+//   * If there is a module in the spawning receptacle at the time, stop tracking it.
+//   * @param spawner Vanu module receptacle
+//   */
+//  private def removeSpawner(spawner: VanuModuleNode): Unit = {
+//    val spawnerGuid = spawner.GUID
+//    cradles.indexWhere(_.GUID == spawnerGuid) match {
+//      case -1 => ()
+//      case index =>
+//        log.debug(s"removed spawner #${spawnerGuid.guid}")
+//        cradles = cradles.take(index) ++ cradles.drop(index + 1)
+//        spawner.CurrentFlag.collect { case o: VanuModule => untrackModule(o) }
+//    }
+//  }
 
   /* general vanu module manager support operations, including module lifecycle */
 
@@ -765,6 +813,16 @@ class VanuModuleManager(zone: Zone) extends Actor {
         true
     }
   }
+
+  /**
+   * Find a tracked module that is being carried by the named player.
+   * @param playerName player's name
+   * @return module the player is carrying, if any
+   */
+  private def findTrackedModuleInPlayersHands(playerName: String): Option[VanuModule] = {
+    trackedModules.find(_.Carrier.exists(_.Name.equalsIgnoreCase(playerName)))
+  }
+
   /**
    * Periodic behaviors affecting any Vanu module tracked by this manager.
    * This includes the manager's Vanu module lifecycle routine and displaying the modules on the continental map.
@@ -782,44 +840,125 @@ class VanuModuleManager(zone: Zone) extends Actor {
   /**
    * Examine all known Vanu modules in a give zone and determine their current life trajectory or their end-of-life status.
    * This is an expression of the natural course of a module's behaviors.
-   * Over-all, there are three independent progressions to the module: charging, expiring, existing.
+   * Over-all, there are four independent progressions to the module: charging, expiring, installed, uninstalled.
+   * Being uninstalled can lead to either expiring (included change) or charging (external change).
    */
   private def handleModuleLifecycle(): Unit = {
     /*
     This Vanu module lifecycle is imposed upon all tracked modules.
     All phases of the lifecycle are controlled by four internal module flags:
-    either of two timers, one for roaming and the other for installation/expiration,
+    the timer for roaming,
+    the timer for installation/expiration,
     the current charge state,
     and whether or not the module has been `Destroyed`.
     Processes within the greater lifecycle are generally caused by setting the charged state to a specific value
     and one of the timers in such a way that it supports the process.
-    EXISTING is the module just being in some receptacle, in someone's hands, or on the ground,
-    and not bothering anyone.
-    CHARGING is the module being exposed to the Vanu module core beam
-    and going from being unpowered to being charged (powered).
-    EXPIRING is the module being like EXISTING
-    but it has neared the end of its existence and is within a few actions or moments of exploding.
      */
-    val (charging, _chargedOrUncharged) = trackedModules.partition(_.Charged.isInstanceOf[VanuModuleManager.Charging])
-    val (_expiredSomehow, _haveNotExpired) = _chargedOrUncharged.partition(_.Charged.isInstanceOf[VanuModuleManager.Expiration])
-    val (decayingOutsideOfCradle, _functionallyExpired) = _expiredSomehow.partition(_.GetRoamingTime() > 0L)
-    val (_shouldHaveExploded, haveNotExplodedYet) = _functionallyExpired.partition(_.Destroyed)
-    val (lingeringAfterExplosion, explodedReadyForCleanup) = _shouldHaveExploded.partition(_.GetRemainingExpirationTime() > 0L)
-    val (_ongoing, outOfRoamingTime) = _haveNotExpired.partition(_.GetRoamingTime() > 0L)
-    val (installedAndStable, _outOfInstallationTime) = _ongoing.partition(_.GetRemainingExpirationTime() > 0L)
-    val (despawnWhenInstalled, explodeWhenNotInstalled) = _outOfInstallationTime.partition(_.isInstalled)
-    val modulesToBeArmed = outOfRoamingTime ++ explodeWhenNotInstalled
-    trackedModules = charging ++ decayingOutsideOfCradle ++ haveNotExplodedYet ++ lingeringAfterExplosion ++ modulesToBeArmed ++ installedAndStable
-    //charging modules
-    charging.foreach(periodicChargingEvent)
-    //modules that just vanish
-    (explodedReadyForCleanup ++ despawnWhenInstalled).foreach(startModuleCleanup)
-    //modules that explode (not been installed in a cradle recently)
-    haveNotExplodedYet.foreach(explodeModule)
-    //modules that make an audible sound to indicate their instability
-    decayingOutsideOfCradle.foreach(alertToExpiredStatus)
-    //modules that will explode later (too long outside of a cradle)
-    modulesToBeArmed.foreach(expireTheModule)
+    trackedModules = trackedModules.flatMap(lifecycleCheckIfCharging)
+  }
+
+  /**
+   * 1. If the module is charging.<br>
+   * 2. The module may be expired?
+   */
+  private def lifecycleCheckIfCharging(module: VanuModule): Option[VanuModule] = {
+    if (module.Charged.isInstanceOf[VanuModuleManager.Charging]) {
+      periodicChargingEvent(module)
+      Some(module)
+    } else {
+      lifecycleCheckIfExpired(module)
+    }
+  }
+  /**
+   * 1. If the module is expired, which means it is uninstalled.<br>
+   * 2. Is the module still roaming?
+   */
+  private def lifecycleCheckIfExpired(module: VanuModule): Option[VanuModule] = {
+    if (module.Charged.isInstanceOf[VanuModuleManager.Expiration]) {
+      lifecycleExpiredOutsideOfCradle(module)
+    } else {
+      lifecycleCheckIfInstalled(module)
+    }
+  }
+  /**
+   * 1. The expired module is roaming safely (but it beeps sometimes).<br>
+   * 2. Is the module still functional?
+   */
+  private def lifecycleExpiredOutsideOfCradle(module: VanuModule): Option[VanuModule] = {
+    if (module.GetRoamingTime() > 0L) {
+      alertToExpiredStatus(module)
+      Some(module)
+    } else {
+      lifecycleExpiredNoLongerFunctional(module)
+    }
+  }
+  /**
+   * 1. The module should have probably exploded by now.<br>
+   * 2. Cause the module to explode.
+   */
+  private def lifecycleExpiredNoLongerFunctional(module: VanuModule): Option[VanuModule] = {
+    if (module.Destroyed) {
+      lifecycleExpiredShouldHaveExploded(module)
+    } else {
+      explodeModule(module)
+      Some(module)
+    }
+  }
+  /**
+   * 1. The module may be expired but has more time on the clock.<br>
+   * 2. The module stops existing.
+   */
+  private def lifecycleExpiredShouldHaveExploded(module: VanuModule): Option[VanuModule] = {
+    if (module.GetRemainingExpirationTime() > 0L) {
+      Some(module)
+    } else {
+      startModuleCleanup(module)
+      None
+    }
+  }
+  /**
+   * 1. The module is installed somewhere.<br>
+   * 2. The module is roaming in some capacity.
+   */
+  private def lifecycleCheckIfInstalled(module: VanuModule): Option[VanuModule] = {
+    if (module.isInstalled) {
+      lifecycleInstallationTime(module)
+    } else {
+      lifecycleRoaming(module)
+    }
+  }
+  /**
+   * 1. The installed module is stable.<br>
+   * 2. The installed module has run out of time.
+   */
+  private def lifecycleInstallationTime(module: VanuModule): Option[VanuModule] = {
+    if (module.GetRemainingExpirationTime() > 0L) {
+      Some(module)
+    } else {
+      lifecycleOutOfInstallationTime(module)
+    }
+  }
+  /**
+   * 1. The module may be installed over its limit but has bonus time on the clock.<br>
+   * 2. The module stops existing.
+   */
+  private def lifecycleOutOfInstallationTime(module: VanuModule): Option[VanuModule] = {
+    if (module.Destroyed) {
+      expireTheModule(module)
+      Some(module)
+    } else {
+      startModuleCleanup(module)
+      None
+    }
+  }
+  /**
+   * The module is roaming, but might have run out of time.
+   */
+  private def lifecycleRoaming(module: VanuModule): Option[VanuModule] = {
+    if (module.GetRoamingTime() <= 0) {
+      expireTheRoamingModule(module)
+    }
+    Some(module)
   }
 
   /**
@@ -854,14 +993,22 @@ class VanuModuleManager(zone: Zone) extends Actor {
   }
 
   /**
+   * Instruct the Vanu module that it has passed its expiration time.
+   * @param module Vanu module to expire
+   */
+  private def expireTheModule(module: VanuModule): Unit = {
+    module.SetRoamingTime(VanuModule.TimerOff)
+    module.SetExpirationTime(durationTime = 2000L) //will vanish after this
+    module.Destroyed = true //set module to invalid
+  }
+
+  /**
    * Instruct the Vanu module that it has passed its expiration time and must promptly explode.
    * Afterward, the module will briefly appear in the zone in an invalid state before being properly deconstructed.
    * @param module Vanu module to explode
    */
   private def explodeModule(module: VanuModule): Unit = {
-    module.SetRoamingTime(VanuModule.TimerOff)
-    module.SetExpirationTime(durationTime = 2000L) //will vanish after this
-    module.Destroyed = true //set module to invalid
+    expireTheModule(module)
     module.Carrier match {
       case Some(_) =>
         dropModule(module)
@@ -897,7 +1044,7 @@ class VanuModuleManager(zone: Zone) extends Actor {
    * It will now beep in warning periodically.
    * @param module Vanu module that has expired
    */
-  private def expireTheModule(module: VanuModule): Unit = {
+  private def expireTheRoamingModule(module: VanuModule): Unit = {
     val info = Config.app.game.caverns.modules.GetModuleInfo(zone.Number, VanuModule.GetType(module).value)
     val calculatedExplosionTime = (math.random() * (info.maxExpirationTime - info.minExpirationTime)).toLong + info.minExpirationTime
     module.SetRoamingTime(VanuModuleManager.GetIdealRoamingTime(module, calculatedExplosionTime))
@@ -1074,7 +1221,7 @@ class VanuModuleManager(zone: Zone) extends Actor {
    * @param player player that will carry the Vanu module after it has been collected
    */
   private def pickupModuleFromCradle(cradle: VanuModuleNode, player: Player): Unit = {
-    cradle.captureFlag match {
+    cradle.CurrentFlag match {
       case Some(module: VanuModule)
         if AccessProtectedByCapitolForceDome(player.Faction, cradle) &&
           ExosuitCanCarryModule(zone, player) &&
@@ -1090,7 +1237,7 @@ class VanuModuleManager(zone: Zone) extends Actor {
           module.Charged = ModuleChargeState.NonPowered
         }
         player.Carrying = Some(flagCategory)
-        cradle.captureFlag = None
+        cradle.CurrentFlag = None
         if (cradle.ValidFlagType != flagType) {
           VanuModuleManager.RemoveModuleFromFactionOwnership(cradle.Faction)
         }
@@ -1114,7 +1261,7 @@ class VanuModuleManager(zone: Zone) extends Actor {
       case Some(player)
         if succeedAtRiskyAction(module) =>
         log.info(s"${player.Name} has put a ${module.DisplayFlagType} module on the ground.")
-        dropModuleFromPlayerHands(zoneid, module, player)
+        dropModuleInPlayerHands(zoneid, module, player)
 
       case _ =>
         dropModuleIndependently(zoneid, module)
@@ -1127,7 +1274,7 @@ class VanuModuleManager(zone: Zone) extends Actor {
    * @param module Vanu module to be dropped
    * @param player who is carrying the module
    */
-  private def dropModuleFromPlayerHands(zoneid: String, module: VanuModule, player: Player): Unit = {
+  private def dropModuleInPlayerHands(zoneid: String, module: VanuModule, player: Player): Unit = {
     val flagGuid = module.GUID
     val playerName = player.Name
     val playerPosition = player.Position
@@ -1314,8 +1461,8 @@ class VanuModuleManager(zone: Zone) extends Actor {
   private def chargeModuleBasics(module: VanuModule): Unit = {
     val info = Config.app.game.caverns.modules.GetModuleInfo(zone.Number, VanuModule.GetType(module).value)
     module.SetRoamingTime(module.GetRoamingTime() + info.roamingTimeBoostAfterCharge)
-    module.Charged = ModuleChargeState.Charged
     module.Continent = "spawnCavern" //roaming timer renewal flag
+    module.Charged = ModuleChargeState.Charged
     VanuModuleNode.ThatSpawnedThis(module).ClearModule()
   }
 
@@ -1333,7 +1480,10 @@ class VanuModuleManager(zone: Zone) extends Actor {
    *               in general, should be the player who is currently carrying the module
    */
   private def installModuleIntoCradle(module: VanuModule, cradle: VanuModuleNode, player: Player): Unit = {
-    cradle.captureFlag match {
+    cradle.CurrentFlag match {
+      case Some(_) =>
+        zone.LocalEvents ! MessageEnvelope(zone.id, SendResponse(ChatMsg(ChatMessageType.UNK_227, "@ReceptacleModuleAlreadyInstalled")))
+
       case None
         if FacilityHasModuleBenefit(cradle.Owner.asInstanceOf[Building], module.ValidFlagType) =>
         zone.LocalEvents ! MessageEnvelope(zone.id, SendResponse(ChatMsg(ChatMessageType.UNK_227, "@ReceptacleModuleAlreadyInstalled")))
@@ -1371,7 +1521,7 @@ class VanuModuleManager(zone: Zone) extends Actor {
     module.Faction = cradleFaction
     module.WhichSide = cradle.WhichSide
     module.Carrier = None
-    cradle.captureFlag = module
+    cradle.CurrentFlag = module
     owner.Actor ! BuildingActor.AmenityStateChange(cradle)
     zone.LocalEvents ! MessageEnvelope(zone.id, SendResponse(ObjectAttachMessage(cradle.GUID, moduleGuid, 0)))
   }
@@ -1399,7 +1549,7 @@ class VanuModuleManager(zone: Zone) extends Actor {
     module.WhichSide = cradle.WhichSide
     module.Carrier = None
     player.Carrying = None
-    cradle.captureFlag = module
+    cradle.CurrentFlag = module
     owner.Actor ! BuildingActor.AmenityStateChange(cradle)
     zone.LocalEvents ! BundledEnvelope(
       MessageEnvelope(zone.id, SendResponse(ObjectAttachMessage(cradle.GUID, moduleGuid, 0))),
@@ -1416,7 +1566,7 @@ class VanuModuleManager(zone: Zone) extends Actor {
    */
   private def freeModuleFromCradle(cradle: VanuModuleNode): Unit = {
     val zoneid = zone.id
-    cradle.captureFlag match {
+    cradle.CurrentFlag match {
       case Some(module: VanuModule)
         if canHaveMoreRoamingModulesInZone(zoneid) =>
         log.info(s"The ${module.DisplayFlagType.value} module that was installed in ${cradle.Owner.asInstanceOf[Building].Name} has just popped out of its cradle!")
@@ -1428,7 +1578,7 @@ class VanuModuleManager(zone: Zone) extends Actor {
         if (cradle.ValidFlagType != module.ValidFlagType) {
           RemoveModuleFromFactionOwnership(cradle.Faction)
         }
-        cradle.captureFlag = None
+        cradle.CurrentFlag = None
         module.Target = Building.NoBuilding
         module.Position = flagPosition
         module.Orientation = flagOrientation
@@ -1441,6 +1591,19 @@ class VanuModuleManager(zone: Zone) extends Actor {
         )
         cradle.Owner.Actor ! BuildingActor.AmenityStateChange(cradle)
       case _ => ()
+    }
+  }
+
+  /**
+   * Vanu module performs a delayed clean-up if it is installed at the time of being "lost".
+   * @param module Vanu module that is lost
+   */
+  private def moduleLostWhileInstalled(module: VanuModule): Unit = {
+    if (module.isInstalled) {
+      module.Charged = VanuModuleManager.Expiration(module.Charged.value, 0)
+      expireTheModule(module)
+    } else {
+      startModuleCleanup(module)
     }
   }
 
@@ -1460,14 +1623,14 @@ class VanuModuleManager(zone: Zone) extends Actor {
         SendResponse(ChatMsg(ChatMessageType.UNK_227, "@ReceptacleBuildingHacked"))
       )
     )
-    val (compromisedModules, retainedModules) = trackedModules.partition(_.Owner eq facility)
-    val (installedModules, roamingModules) = compromisedModules.partition(_.isInstalled)
+    val (_compromisedModules, retainedModules) = trackedModules.partition(_.Owner eq facility)
+    val (installedModules, roamingModules) = _compromisedModules.partition(_.isInstalled)
     trackedModules = retainedModules
     roamingModules.foreach { module =>
+      module.Charged = VanuModuleManager.Expiration(module.Charged.value, 0)
       explodeModule(module)
-      startModuleCleanup(module)
     }
-    installedModules.foreach(startModuleCleanup)
+    installedModules.foreach(_.SetExpirationTime(durationTime = 0L))
   }
 
   /* vanu module spawn support functions */
@@ -1478,7 +1641,7 @@ class VanuModuleManager(zone: Zone) extends Actor {
    * @param spawner target Vanu module spawning cradle
    */
   private def trySpawnModuleInCradle(spawner: VanuModuleNode): Unit = {
-    spawner.captureFlag match {
+    spawner.CurrentFlag match {
       case None if CradleIsFunctionalStatus(spawner) =>
         val zone = spawner.Zone
         val module = new VanuModule(GlobalDefinitions.vanu_module, spawner.ValidFlagType)
@@ -1512,7 +1675,7 @@ class VanuModuleManager(zone: Zone) extends Actor {
     val owner = cradle.Owner.asInstanceOf[Building]
     module.Target = owner
     module.Faction = cradle.Faction
-    cradle.captureFlag = module
+    cradle.CurrentFlag = module
     trackModule(module)
     thisZone.LocalEvents ! BundledEnvelope(
       MessageEnvelope(zoneid, LocalAction.TriggerSound(TriggeredSound.LLUMaterialize, module.Position, 15, volume = 0.8f)),
@@ -1614,7 +1777,7 @@ class VanuModuleManager(zone: Zone) extends Actor {
    * @param module Vanu module being deconstructed
    */
   private def tryDespawnModuleAssociatedWithCradle(cradle: VanuModuleNode, module: VanuModule): Unit = {
-    cradle.captureFlag match {
+    cradle.CurrentFlag match {
       case Some(flag) if flag eq module =>
         tryDespawnModuleAssociatedWithCradle(cradle)
       case _ =>
@@ -1629,7 +1792,7 @@ class VanuModuleManager(zone: Zone) extends Actor {
    * @param cradle Vanu module receptacle
    */
   private def tryDespawnModuleAssociatedWithCradle(cradle: VanuModuleNode): Unit = {
-    cradle.captureFlag match {
+    cradle.CurrentFlag match {
       case Some(flag: VanuModule) if cradle.ValidFlagType == CarriableFlag.VanuModuleCradle =>
         tryDespawnModuleInstalledInCradle(cradle, flag)
       case Some(flag: VanuModule) =>
@@ -1658,7 +1821,7 @@ class VanuModuleManager(zone: Zone) extends Actor {
   private def tryDespawnModuleInstalledInNode(cradle: VanuModuleNode, module: VanuModule): Unit = {
     log.debug(s"Module #${module.GUID.guid} installed in cradle #${cradle.GUID.guid} has been deconstructed.")
     val cradleOwner = cradle.Owner
-    cradle.captureFlag = None
+    cradle.CurrentFlag = None
     cradleOwner.Actor ! BuildingActor.AmenityStateChange(cradle)
     tryDespawnModule(module)
   }

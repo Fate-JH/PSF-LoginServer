@@ -402,15 +402,16 @@ case class CavernConfig(
 )
 
 case class VanuModuleSystemConfig(
-                                   maxPerEmpire: Int,
-                                   rotationTime: Long,
-                                   rotationSample: Int,
-                                   baseModuleLifecycle: VanuModuleConfig,
-                                   customModuleLifecycle: Seq[VanuModuleConfig] = Seq(),
-                                   zoneModuleLifecycle: Seq[VanuModuleCustomZoneConfig] = Seq(),
-                                   useMaskForlatticeLinkedModuleBenefitTime: Boolean = false,
-                                   latticeLinkedModuleBenefitTimeMask: Long = 0L, //hint: 359940000L = 99h 59m
-                                   moduleDisplayMode: String = "normal"
+   maxPerEmpire: Int,
+   rotationTime: Long,
+   rotationSample: Int,
+   allowBlanksInRotation: Boolean,
+   baseModuleLifecycle: VanuModuleConfig,
+   customModuleLifecycle: Seq[VanuModuleConfig] = Seq(),
+   zoneModuleLifecycle: Seq[VanuModuleCustomZoneConfig] = Seq(),
+   useMaskForlatticeLinkedModuleBenefitTime: Boolean = false,
+   latticeLinkedModuleBenefitTimeMask: Long = 0L, //hint: 359940000L = 99h 59m
+   moduleDisplayMode: String = "normal"
 ) {
   def GetModuleInfo(zone: Int, module: Int): VanuModuleConfig = {
     zoneModuleLifecycle

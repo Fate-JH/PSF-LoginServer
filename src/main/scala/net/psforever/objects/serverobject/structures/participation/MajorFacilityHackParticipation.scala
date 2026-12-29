@@ -118,7 +118,7 @@ final case class MajorFacilityHackParticipation(building: Building) extends Faci
       val hackStart = curr - completionTime
       val socketOpt = building.GetFlagSocket
       val (victorFaction, opposingFaction, hasFlag, flagCarrier) = if (!isResecured) {
-        val carrier = socketOpt.flatMap(_.previousFlag).flatMap(_.Carrier)
+        val carrier = socketOpt.flatMap(_.PreviousFlag).flatMap(_.Carrier)
         (attackingFaction, defenderFaction, socketOpt.nonEmpty, carrier)
       } else {
         (defenderFaction, attackingFaction, socketOpt.nonEmpty, None)

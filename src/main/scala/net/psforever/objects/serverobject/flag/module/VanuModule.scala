@@ -9,9 +9,6 @@ import net.psforever.types.{PlanetSideEmpire, VanuModuleType}
 /**
  * The current functional state of a Vanu module.
  * The values of `NonPowered` and `Charged` are fixed and stable states.
- * Until a module is "charged", it is "non-powered" and is seen with a white corona effect visually.
- * After it is charged, it will appear with an appropriately tinted corona pulsation
- * and will identify itself as a "some-kind-of" module.
  * @param value visual charge state confirmation value,
  *              where `true` is `Charged` and `false` is `NonPowered`;
  *              this allows the state to be used as an alternate state's progress monitor without jeopardizing the visual state
@@ -24,17 +21,29 @@ object ModuleChargeState {
 }
 
 object VanuModule {
+  /** When a module timer is set to "off", the value is set to the maximum of a `Long` value.
+   * Whether the timer is currently "off" is tested against that value. */
   final val TimerOff: Long = Long.MaxValue
 
+  /**
+   * Quickly access the module's type by knowing the module.
+   * @param module Vanu module
+   * @return module type of the Vanu module
+   */
   def GetType(module: VanuModule): VanuModuleType = {
     module.ValidFlagType.asInstanceOf[CarriableModule].module
   }
 }
 
+/**
+ * A type of flag representing a benefit mechanism spawned in the caverns and brought to the surface's major facilities.
+ * @param fDef description of the flag
+ * @param validFlagType type of flag
+ */
 class VanuModule(fDef: FlagDefinition, validFlagType: CarriableFlag)
   extends OwnedFlag(fDef, validFlagType) {
-  private var end: Long = VanuModule.TimerOff
-  private var expirationEnd: Long = VanuModule.TimerOff
+  private var roamingTime: Long = VanuModule.TimerOff
+  private var expirationTime: Long = VanuModule.TimerOff
 
   private var charged: ModuleChargeState = ModuleChargeState.NonPowered
 
@@ -76,15 +85,15 @@ class VanuModule(fDef: FlagDefinition, validFlagType: CarriableFlag)
 
   def SetRoamingTime(durationTime: Long, startTime: Long = System.currentTimeMillis()): Unit = {
     try {
-      end = startTime + durationTime
+      roamingTime = startTime + durationTime
     } catch {
       case _: Exception =>
-        end = VanuModule.TimerOff
+        roamingTime = VanuModule.TimerOff
     }
   }
 
   def isRoamingTimeSet: Boolean = {
-    end < VanuModule.TimerOff
+    roamingTime < VanuModule.TimerOff
   }
 
   def GetRoamingTime(): Long = {
@@ -95,7 +104,7 @@ class VanuModule(fDef: FlagDefinition, validFlagType: CarriableFlag)
     if (Destroyed) {
       0L
     } else if (isRoamingTimeSet) {
-      math.max(end - System.currentTimeMillis(), 0L)
+      math.max(roamingTime - System.currentTimeMillis(), 0L)
     } else {
       defaultTime
     }
@@ -107,15 +116,15 @@ class VanuModule(fDef: FlagDefinition, validFlagType: CarriableFlag)
 
   def SetExpirationTime(durationTime: Long, startTime: Long): Unit = {
     try {
-      expirationEnd = startTime + durationTime
+      expirationTime = startTime + durationTime
     } catch {
       case _: Exception =>
-        expirationEnd = VanuModule.TimerOff
+        expirationTime = VanuModule.TimerOff
     }
   }
 
   def isExpirationDurationSet: Boolean = {
-    expirationEnd < VanuModule.TimerOff
+    expirationTime < VanuModule.TimerOff
   }
 
   def GetRemainingExpirationTime(): Long = {
@@ -130,7 +139,7 @@ class VanuModule(fDef: FlagDefinition, validFlagType: CarriableFlag)
     if (Destroyed) {
       0L
     } else if (isExpirationDurationSet) {
-      math.max(expirationEnd - curr, 0L)
+      math.max(expirationTime - curr, 0L)
     } else {
       defaultTime
     }

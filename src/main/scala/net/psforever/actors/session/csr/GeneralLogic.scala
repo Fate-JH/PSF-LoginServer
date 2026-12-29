@@ -37,7 +37,7 @@ import net.psforever.packet.game.packets.{ActionCancelMessage, AvatarFirstTimeEv
 import net.psforever.services.avatar.support.CorpseEnvelope
 import net.psforever.services.avatar.AvatarAction
 import net.psforever.services.base.envelope.MessageEnvelope
-import net.psforever.services.base.message.{ObjectDelete, PlanetsideAttribute}
+import net.psforever.services.base.message.PlanetsideAttribute
 import net.psforever.services.base.support.RemoverActor
 import net.psforever.services.local.support.{VanuModuleEnvelope, VanuModuleManager}
 import net.psforever.types.{CapacitorStateType, ChatMessageType, Cosmetic, ExoSuitType, PlanetSideEmpire, PlanetSideGUID, Vector3}
@@ -240,11 +240,7 @@ class GeneralLogic(val ops: GeneralOperations, implicit val context: ActorContex
         sessionLogic.general.suicide(obj)
 
       case Some(obj: VanuModule) =>
-        val guid = obj.GUID
-        sendResponse(ObjectDeleteMessage(guid, 0))
-        continent.LocalEvents ! MessageEnvelope(continent.id, player.GUID, ObjectDelete(guid))
-        continent.LocalEvents ! VanuModuleEnvelope(VanuModuleManager.StopTrackingModule(obj))
-        TaskWorkflow.execute(GUIDTask.unregisterObject(continent.GUID, obj))
+        continent.LocalEvents ! VanuModuleEnvelope(VanuModuleManager.ModuleLost(obj))
 
       case Some(_) => ()
 

@@ -79,7 +79,7 @@ object CarriableFlag {
 
 /**
  * All flags have only one type.
- * All containers that can receive only one type.
+ * Some containers can receive only one type, many can receive any type.
  */
 trait DesignatedFlagType {
   def ValidFlagType: CarriableFlag

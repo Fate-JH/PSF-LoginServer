@@ -23,7 +23,7 @@ class VanuModuleSpawnerControl(obj: VanuModuleNode)
 
   override protected def captureTerminalIsResecured(@unused terminal: CaptureTerminal): Unit = {
     val zone = obj.Zone
-    obj.captureFlag match {
+    obj.CurrentFlag match {
       case Some(flag: VanuModule)
         if terminal.Faction != flag.FlagFaction || terminal.Faction == PlanetSideEmpire.NEUTRAL =>
         zone.LocalEvents ! VanuModuleEnvelope(VanuModuleManager.ModuleLost(flag))

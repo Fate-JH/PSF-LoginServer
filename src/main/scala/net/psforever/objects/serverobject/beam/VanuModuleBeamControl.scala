@@ -17,23 +17,44 @@ import scala.concurrent.ExecutionContext.Implicits.global
 import scala.concurrent.duration._
 
 object VanuModuleBeamControl {
-  final val ChargingInterval: Long = 250L
-  final val ChargingDuration: Long = 5000L
+  /** How long after successful charging interaction
+   * that a player may skip interaction with the beam and yet still be protected from its deadly effects. */
   final val ProtectionDuration: Long = 5000L
 
+  /**
+   * Message regarding the charging process being ended.
+   * Does not report how the process ended.
+   * @param player player who was carrying the module
+   * @param module Vanu module subject to charging
+   */
   case class ChargeEnd(player: Player, module: VanuModule)
-
+  /**
+   * Message regarding the charging process having failed.
+   * @param player player who was carrying the module
+   * @param module Vanu module subject to charging
+   */
   case class ChargeFailed(player: Player, module: VanuModule)
-
+  /**
+   * Message regarding the charging process has succeeded.
+   * @param player player who was carrying the module
+   * @param module Vanu module subject to charging
+   */
   case class ChargeComplete(player: Player, module: VanuModule)
-
+  /**
+   * Internal message to report that the subject of a previous Vanu module charging process is no longer protected.
+   * @param playerName player who is no longer protected
+   */
   private case class ExpiredInteractionProtection(playerName: String)
 }
 
 class VanuModuleBeamControl(beam: VanuModuleBeam) extends Actor {
+  /** Accidents happen */
   private lazy val cachedBeamDamageReason = VanuModuleBeamReason(beam)
-
+  /** Which player is currently being charged. */
   private var subjectOfCharging: Option[Player] = None
+  /** Which players,
+   * having previously interacted with the beam as part of a Vanu module charging process,
+   * are still protected and for how long. */
   private val safeInteractionCooldowns: mutable.HashMap[String, Cancellable] = new mutable.HashMap()
 
   override def postStop(): Unit = {

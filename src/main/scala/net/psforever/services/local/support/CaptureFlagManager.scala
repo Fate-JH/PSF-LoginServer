@@ -60,7 +60,7 @@ class CaptureFlagManager(zone: Zone) extends Actor {
 
     case CaptureFlagManager.SpawnCaptureFlag(capture_terminal, target, hacking_faction) =>
       capture_terminal.Owner.asInstanceOf[Building].GetFlagSocket match {
-        case Some(socket) if socket.captureFlag.isEmpty =>
+        case Some(socket) if socket.CurrentFlag.isEmpty =>
           RegisterAndSpawnCaptureFlag(capture_terminal, socket, socket.Position - Vector3.z(value = 1), socket.Orientation, target, hacking_faction)
         case Some(_) =>
           // Existing flag; todo what do we do?
@@ -197,7 +197,7 @@ class CaptureFlagManager(zone: Zone) extends Actor {
     val zone = socket.Zone
     val zoneid = zone.id
     val owner = socket.Owner.asInstanceOf[Building]
-    socket.captureFlag = flag
+    socket.CurrentFlag = flag
     // Track new flag
     TrackFlag(flag)
     // 1.Override CC message when looked at, 2.Announce flag spawn
@@ -257,7 +257,7 @@ class CaptureFlagManager(zone: Zone) extends Actor {
   private def HandleFlagDespawn(flag: OwnedFlag): Unit = {
     // Remove the flag as an amenity
     val flagOwner = flag.Owner
-    flagOwner.GetFlagSocket.get.captureFlag = None
+    flagOwner.GetFlagSocket.get.CurrentFlag = None
     UntrackFlag(flag)
     val deleteMsgs = flag.Carrier match {
       case Some(carrier) =>

@@ -32,7 +32,7 @@ object EventServiceTestBase {
       channel: String,
       msg: SupportActorRepliesWith
   ) extends GenericSupportEnvelope {
-    def filter: PlanetSideGUID = Default.GUID0
+    def filter: Set[PlanetSideGUID] = Set(Default.GUID0)
     def supportLabel: String   = "supportActor"
     def supportMessage: Any    = msg
   }

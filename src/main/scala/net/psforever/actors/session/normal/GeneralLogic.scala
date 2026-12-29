@@ -19,6 +19,7 @@ import net.psforever.objects.serverobject.containable.Containable
 import net.psforever.objects.serverobject.damage.Damageable
 import net.psforever.objects.serverobject.dome.ForceDomePhysics
 import net.psforever.objects.serverobject.doors.Door
+import net.psforever.objects.serverobject.flag.FlagInteractions
 import net.psforever.objects.serverobject.flag.base.{FlagCategory, OwnedFlag}
 import net.psforever.objects.serverobject.flag.module.VanuModuleNode
 import net.psforever.objects.serverobject.generator.Generator
@@ -163,7 +164,7 @@ class GeneralLogic(val ops: GeneralOperations, implicit val context: ActorContex
     }
     //llu destruction check
     if (player.Carrying.contains(FlagCategory.CaptureFlag)) {
-      OwnedFlag.ReasonToLoseFlagViolently(continent, sessionLogic.general.specialItemSlotGuid, player)
+      FlagInteractions.ReasonToLoseFlagViolently(continent, sessionLogic.general.specialItemSlotGuid, player)
     }
     //
     val eagleEye: Boolean = ops.canSeeReallyFar

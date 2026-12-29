@@ -219,7 +219,7 @@ class HackCaptureActor extends Actor {
         false
       case Some((owner, Some(flag), _)) =>
         log.warn(s"TrySpawnCaptureFlag: couldn't find any neighbouring $hackingFaction facilities of ${owner.Name} for LLU hack")
-        owner.GetFlagSocket.foreach { _.clearOldFlagData() }
+        owner.GetFlagSocket.foreach { _.ClearOldFlagData() }
         terminal.Zone.LocalEvents ! FlagEnvelope(CaptureFlagManager.Lost(flag, CaptureFlagLostReasonEnum.Ended))
         false
       case _ =>

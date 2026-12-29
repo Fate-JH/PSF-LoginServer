@@ -1,0 +1,71 @@
+// Copyright (c) 2026 PSForever
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package net.psforever.objects.serverobject.flag
+
+import net.psforever.objects.PlanetSideGameObject
+import net.psforever.objects.serverobject.environment.{EnvironmentAttribute, EnvironmentTrait}
+import net.psforever.objects.serverobject.environment.interaction.InteractWithEnvironment
+import net.psforever.objects.serverobject.flag.base.{CarriableFlag, OwnedFlag}
+import net.psforever.objects.serverobject.flag.module.VanuModule
+import net.psforever.objects.serverobject.structures.WarpGate
+import net.psforever.objects.zones.Zone
+import net.psforever.objects.zones.interaction.InteractsWithZone
+import net.psforever.services.local.support.{CaptureEnvelope, HackCaptureActor, VanuModuleEnvelope, VanuModuleManager}
+import net.psforever.types.{PlanetSideGUID, Vector3}
+
+object FlagInteractions {
+  /**
+   * na
+   * @param flagGuid flag that may exist
+   * @param target evaluate this to determine if to continue with this loss
+   */
+  def ReasonToLoseFlagViolently(
+                                 zone: Zone,
+                                 flagGuid: Option[PlanetSideGUID],
+                                 target: PlanetSideGameObject with InteractsWithZone
+                               ): Boolean = {
+    zone
+      .GUID(flagGuid)
+      .collect {
+        case flag: VanuModule
+          if LoseFlagViolentlyToEnvironment(target, Set(EnvironmentAttribute.Water, EnvironmentAttribute.Lava, EnvironmentAttribute.Death)) =>
+          zone.LocalEvents ! VanuModuleEnvelope(VanuModuleManager.ModuleLost(flag))
+          true
+        case flag: OwnedFlag
+          if flag.ValidFlagType == CarriableFlag.CaptureFlag &&
+            LoseFlagViolentlyToEnvironment(target, Set(EnvironmentAttribute.Water, EnvironmentAttribute.Lava, EnvironmentAttribute.Death)) /*||
+            LoseFlagViolentlyToWarpGateEnvelope(zone, target)*/ =>
+          flag.Destroyed = true
+          zone.LocalEvents ! CaptureEnvelope(HackCaptureActor.FlagLost(flag))
+          true
+      }
+      .getOrElse(false)
+  }
+
+  def LoseFlagViolentlyToEnvironment(
+                                      target: PlanetSideGameObject with InteractsWithZone,
+                                      deniedEnvironments: Set[EnvironmentTrait]
+                                    ): Boolean = {
+    target
+      .interaction()
+      .collectFirst { case env: InteractWithEnvironment => env.OngoingInteractions }
+      .map(_.intersect(deniedEnvironments))
+      .getOrElse(Set())
+      .nonEmpty
+  }
+
+  def LoseFlagViolentlyToWarpGateEnvelope(
+                                           zone: Zone,
+                                           target: PlanetSideGameObject with InteractsWithZone
+                                         ): Boolean = {
+    val position = target.Position
+    zone
+      .blockMap
+      .sector(position, range = 10f)
+      .buildingList
+      .collectFirst {
+        case gate: WarpGate if Vector3.DistanceSquared(position, gate.Position) < math.pow(gate.Definition.SOIRadius, 2f) => gate
+      }
+      .nonEmpty
+  }
+}

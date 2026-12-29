@@ -738,50 +738,50 @@ class ZoningOperations(
           s"(token $token, current $spawnPointRequestToken); discarding to avoid loading a mismatched zone"
       )
     } else {
-    zoningType match {
-      case Zoning.Method.InstantAction if response.isEmpty =>
-        CancelZoningProcessWithReason("@InstantActionNoHotspotsAvailable")
+      zoningType match {
+        case Zoning.Method.InstantAction if response.isEmpty =>
+          CancelZoningProcessWithReason("@InstantActionNoHotspotsAvailable")
 
-      case Zoning.Method.InstantAction if zoningStatus == Zoning.Status.Request =>
-        beginZoningCountdown(() => {
-          cluster ! ICS.GetInstantActionSpawnPoint(player.Faction, context.self, nextSpawnPointToken())
-        })
+        case Zoning.Method.InstantAction if zoningStatus == Zoning.Status.Request =>
+          beginZoningCountdown(() => {
+            cluster ! ICS.GetInstantActionSpawnPoint(player.Faction, context.self, nextSpawnPointToken())
+          })
 
-      case Zoning.Method.Reset =>
-        player.ZoningRequest = Zoning.Method.Login
-        zoningType = Zoning.Method.Login
-        response match {
-          case Some((zone, spawnPoint)) =>
-            spawn.enqueueNewActivity(ActivityQueuedTask(
-              SpawnOperations.sendEventMessage(ChatMsg(ChatMessageType.CMT_QUIT, "@login_reposition_to_friendly_facility")), 20)
+        case Zoning.Method.Reset =>
+          player.ZoningRequest = Zoning.Method.Login
+          zoningType = Zoning.Method.Login
+          response match {
+            case Some((zone, spawnPoint)) =>
+              spawn.enqueueNewActivity(ActivityQueuedTask(
+                SpawnOperations.sendEventMessage(ChatMsg(ChatMessageType.CMT_QUIT, "@login_reposition_to_friendly_facility")), 20)
+              )
+              val (pos, ori) = spawnPoint.SpecificPoint(player)
+              spawn.LoadZonePhysicalSpawnPoint(zone.id, pos, ori, respawnTime = 0 seconds, Some(spawnPoint))
+            case _ =>
+              spawn.enqueueNewActivity(ActivityQueuedTask(
+                SpawnOperations.sendEventMessage(ChatMsg(ChatMessageType.CMT_QUIT, "@login_reposition_to_sanctuary")), 20)
+              )
+              RequestSanctuaryZoneSpawn(player, player.Zone.Number)
+          }
+
+        case Zoning.Method.Login =>
+          spawn.resolveZoningSpawnPointLoad(response, Zoning.Method.Login)
+
+        case ztype =>
+          if (ztype != Zoning.Method.None) {
+            log.warn(
+              s"SpawnPointResponse: ${player.Name}'s zoning was not in order at the time a response was received; attempting to guess what ${player.Sex.pronounSubject} wants to do"
             )
-            val (pos, ori) = spawnPoint.SpecificPoint(player)
-            spawn.LoadZonePhysicalSpawnPoint(zone.id, pos, ori, respawnTime = 0 seconds, Some(spawnPoint))
-          case _ =>
-            spawn.enqueueNewActivity(ActivityQueuedTask(
-              SpawnOperations.sendEventMessage(ChatMsg(ChatMessageType.CMT_QUIT, "@login_reposition_to_sanctuary")), 20)
-            )
-            RequestSanctuaryZoneSpawn(player, player.Zone.Number)
-        }
-
-      case Zoning.Method.Login =>
-        spawn.resolveZoningSpawnPointLoad(response, Zoning.Method.Login)
-
-      case ztype =>
-        if (ztype != Zoning.Method.None) {
-          log.warn(
-            s"SpawnPointResponse: ${player.Name}'s zoning was not in order at the time a response was received; attempting to guess what ${player.Sex.pronounSubject} wants to do"
-          )
-          player.protectedWhileZoning = true
-        }
-        val previousZoningType = ztype
-        CancelZoningProcess()
-        sessionLogic.actionsToCancel()
-        sessionLogic.terminals.CancelAllProximityUnits()
-        sessionLogic.general.dropSpecialSlotItemWhenZoning()
-        continent.Population ! Zone.Population.Release(avatar)
-        spawn.resolveZoningSpawnPointLoad(response, previousZoningType)
-    }
+            player.protectedWhileZoning = true
+          }
+          val previousZoningType = ztype
+          CancelZoningProcess()
+          sessionLogic.actionsToCancel()
+          sessionLogic.terminals.CancelAllProximityUnits()
+          dropSpecialSlotItemWhenZoning()
+          continent.Population ! Zone.Population.Release(avatar)
+          spawn.resolveZoningSpawnPointLoad(response, previousZoningType)
+      }
     }
   }
 
@@ -1281,7 +1281,7 @@ class ZoningOperations(
       // sync capture flags
       case socket: FlagSocket =>
         // Create flag and attached to a carrier (if any)
-        socket.captureFlag match {
+        socket.CurrentFlag match {
           case Some(flag) if flag.ValidFlagType == CarriableFlag.CaptureFlag =>
             sendResponse(OCM.apply(flag))
             flag.Carrier.foreach { carrier =>
@@ -2068,6 +2068,22 @@ class ZoningOperations(
       }
   }
 
+  def dropSpecialSlotItemWhenZoning(): Unit = {
+    sessionLogic.general.specialItemSlotGuid.foreach { guid =>
+      continent.GUID(guid) match {
+        case Some(_: VanuModule) =>
+          () //should be okay to carry this between zones
+        case Some(_) =>
+          //normal llu stuff, or some flag that we either do not support (yet)
+          sessionLogic.zoning.spawn.interimSpecialCarryFlag = None
+          sessionLogic.general.dropSpecialSlotItem()
+        case None =>
+          sessionLogic.zoning.spawn.interimSpecialCarryFlag = None
+          sessionLogic.general.failToDropFlagCleanup(category = "special carry item", reason = s"it doesn't exist?  GUID: $guid")
+      }
+    }
+  }
+
   /* nested class - spawn operations */
 
   class SpawnOperations() {
@@ -2392,7 +2408,7 @@ class ZoningOperations(
           CancelZoningProcess()
           sessionLogic.actionsToCancel()
           sessionLogic.terminals.CancelAllProximityUnits()
-          sessionLogic.general.dropSpecialSlotItemWhenZoning()
+          dropSpecialSlotItemWhenZoning()
           continent.Population ! Zone.Population.Release(avatar)
           resolveZoningSpawnPointLoad(response, previousZoningType)
       }

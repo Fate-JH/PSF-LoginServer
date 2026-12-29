@@ -400,7 +400,7 @@ class ChatOperations(
           val terminal = building.CaptureTerminal.get
           if (building.BuildingType == StructureType.Tower) {
             building.Actor ! BuildingActor.SetFaction(faction)
-            building.Actor ! BuildingActor.AmenityStateChange(terminal, Some(false))
+            building.Actor ! BuildingActor.AmenityStateChange(terminal, Some((false, building.Faction, faction)))
             building.Actor ! BuildingActor.MapUpdate()
           }
           else {
@@ -408,7 +408,7 @@ class ChatOperations(
               zone.LocalEvents ! CaptureEnvelope(HackCaptureActor.ResecureCaptureTerminal(terminal, zone, PlayerSource.Nobody))
             }
             building.Actor ! BuildingActor.SetFaction(faction)
-            building.Actor ! BuildingActor.AmenityStateChange(terminal, Some(false))
+            building.Actor ! BuildingActor.AmenityStateChange(terminal, Some((false, building.Faction, faction)))
           }
         }
         else {

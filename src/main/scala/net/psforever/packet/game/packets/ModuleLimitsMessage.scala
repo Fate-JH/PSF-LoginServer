@@ -8,10 +8,11 @@ import scodec.bits.BitVector
 import scodec.codecs._
 
 /**
- * na
- * @param u1 na
- * @param u2 na
- * @param u3 na
+ * It is unknown what this packet controls or designates.
+ * It can not be confirmed whether or not "modules" means "Vanu modules" either.
+ * @param u1 na; normally, 255 (max:255)
+ * @param u2 na; normally, 15 (max:63)
+ * @param u3 na; normally, 3 (max:7)
  */
 final case class ModuleLimitsMessage(
                                       u1: Int,

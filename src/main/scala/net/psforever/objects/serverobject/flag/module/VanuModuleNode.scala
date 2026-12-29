@@ -16,13 +16,13 @@ class VanuModuleNode(tDef: FlagSocketDefinition)
 
   override def Faction_=(fac: PlanetSideEmpire.Value): PlanetSideEmpire.Value = {
     val out = super.Faction_=(fac)
-    captureFlag.foreach(_.Faction = out)
+    CurrentFlag.foreach(_.Faction = out)
     out
   }
 
   def ValidFlagType: CarriableFlag = Definition.ValidFlagType
 
-  override def DisplayFlagType: CarriableFlag = captureFlag.getOrElse(Definition).ValidFlagType
+  override def DisplayFlagType: CarriableFlag = CurrentFlag.getOrElse(Definition).ValidFlagType
 
   def Definition : FlagSocketDefinition = tDef
 }
@@ -49,16 +49,16 @@ object VanuModuleNode {
 
   case class WithModuleInstalled(node: VanuModuleNode, module: VanuModule) extends FoundModuleCradle {
     def ClearModule(): Option[VanuModule] = {
-      node.captureFlag match {
+      node.CurrentFlag match {
         case Some(flag) if flag == module =>
-          node.captureFlag = None
+          node.CurrentFlag = None
           Some(module)
         case _ =>
           None
       }
     }
 
-    def hasModuleInstalled: Boolean = node.captureFlag.nonEmpty
+    def hasModuleInstalled: Boolean = node.CurrentFlag.nonEmpty
 
     def GetCradle: Option[VanuModuleNode] = Some(node)
   }
@@ -107,9 +107,9 @@ object VanuModuleNode {
       .Amenities
       .collectFirst { case o: VanuModuleNode if o.ValidFlagType == module.ValidFlagType => o }
       .map { o =>
-        if (o.captureFlag.contains(module)) {
+        if (o.CurrentFlag.contains(module)) {
           WithModuleInstalled(o, module)
-        } else if (o.captureFlag.isEmpty) {
+        } else if (o.CurrentFlag.isEmpty) {
           WithoutModuleInstalled(o)
         } else {
           WithDifferentModuleInstalled(o)
@@ -147,7 +147,7 @@ object VanuModuleNode {
   def ThatContainsThis(module: VanuModule, mockOwner: AmenityOwner): FoundModuleCradle = {
     mockOwner
       .Amenities
-      .collectFirst { case o: VanuModuleNode if o.captureFlag.contains(module) => o }
+      .collectFirst { case o: VanuModuleNode if o.CurrentFlag.contains(module) => o }
       .map(WithModuleInstalled(_, module))
       .getOrElse(CradleNotFound)
   }
