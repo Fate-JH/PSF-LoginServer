@@ -780,7 +780,7 @@ class VehicleControl(vehicle: Vehicle)
 
   override protected def canChangeVulnerability(state: Damageable.PersonalVulnerability): Boolean = {
     state match {
-      case Damageable.MakeInvulnerable =>
+      case Damageable.MakeInvulnerable(_) =>
         vehicle.LastDamage.exists { d => System.currentTimeMillis() - d.interaction.hitTime > 2500L }
       case _ =>
         true

@@ -9,7 +9,7 @@ import net.psforever.actors.zone.BuildingActor
 import net.psforever.objects.definition.ExoSuitDefinition
 import net.psforever.objects.{Default, GlobalDefinitions, Player}
 import net.psforever.objects.guid.{GUIDTask, StraightforwardTask, TaskBundle, TaskWorkflow}
-import net.psforever.objects.serverobject.beam.{VanuModuleBeam, VanuModuleBeamControl}
+import net.psforever.objects.serverobject.beam.{VanuModuleBeam, VanuModuleBeamControl, VanuModuleBeamToken}
 import net.psforever.objects.serverobject.damage.Damageable
 import net.psforever.objects.serverobject.flag.base.{CarriableFlag, FlagCategory}
 import net.psforever.objects.serverobject.flag.module.{ModuleChargeState, VanuModule, VanuModuleNode}
@@ -23,7 +23,7 @@ import net.psforever.services.base.message.{GenericObjectAction, ObjectDelete, P
 import net.psforever.services.{ServiceManager, VanuModuleRotationService}
 import net.psforever.services.base.{EventServiceSupport, GenericSupportEnvelopeOnly}
 import net.psforever.services.local.LocalAction
-import net.psforever.services.local.support.module.{ModuleDisplayLogic, ModuleIconColorLogic, _}
+import net.psforever.services.local.support.module._
 import net.psforever.types.{ChatMessageType, PlanetSideEmpire, Vector3}
 import net.psforever.util.Config
 
@@ -1342,7 +1342,7 @@ class VanuModuleManager(zone: Zone) extends Actor {
     zone.LocalEvents ! MessageEnvelope(zone.id, PlanetsideAttribute(player.GUID, 73, 1)) //charging pose and progress UI
     //it takes 60 second to charge a module; we can not change the rate of the aforementioned progress bar att
     module.Charged = VanuModuleManager.Charging(60, beam, player, module.Charged)
-    player.Actor ! Damageable.MakeInvulnerable
+    player.Actor ! Damageable.MakeInvulnerable(VanuModuleBeamToken)
   }
 
   /**
@@ -1355,7 +1355,7 @@ class VanuModuleManager(zone: Zone) extends Actor {
    */
   private def stopChargingModule(module: VanuModule, player: Player): Unit = {
     zone.LocalEvents ! MessageEnvelope(zone.id, PlanetsideAttribute(player.GUID, 73, 0)) //undo charging pose
-    player.Actor ! Damageable.MakeVulnerable
+    player.Actor ! Damageable.MakeVulnerable(VanuModuleBeamToken)
     stopChargingModuleBasics(module)
   }
 

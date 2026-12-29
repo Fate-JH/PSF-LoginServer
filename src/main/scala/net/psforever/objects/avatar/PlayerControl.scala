@@ -807,7 +807,7 @@ class PlayerControl(player: Player, avatarActor: typed.ActorRef[AvatarActor.Comm
 
   override protected def canChangeVulnerability(state: Damageable.PersonalVulnerability): Boolean = {
     state match {
-      case Damageable.MakeInvulnerable =>
+      case Damageable.MakeInvulnerable(_) =>
         player.LastDamage.exists { d => System.currentTimeMillis() - d.interaction.hitTime > 2500L }
       case _ =>
         true   

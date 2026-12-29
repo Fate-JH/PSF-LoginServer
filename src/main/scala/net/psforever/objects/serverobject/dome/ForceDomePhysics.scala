@@ -1,6 +1,7 @@
 // Copyright (c) 2025 PSForever
 package net.psforever.objects.serverobject.dome
 
+import net.psforever.objects.serverobject.damage.Damageable
 import net.psforever.objects.serverobject.structures.Amenity
 import net.psforever.objects.serverobject.terminals.capture.CaptureTerminalAware
 import net.psforever.types.Vector3
@@ -38,6 +39,8 @@ class ForceDomePhysics(private val cfddef: ForceDomeDefinition)
 
   def Definition: ForceDomeDefinition = cfddef
 }
+
+case object ForceDomePhysicsToken extends Damageable.VulnerabilityReason
 
 object ForceDomePhysics {
   import akka.actor.ActorContext

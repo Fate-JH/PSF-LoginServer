@@ -2,7 +2,7 @@
 package net.psforever.objects.avatar.interaction
 
 import net.psforever.objects.serverobject.damage.Damageable
-import net.psforever.objects.serverobject.dome.{ForceDomeControl, ForceDomePhysics}
+import net.psforever.objects.serverobject.dome.{ForceDomeControl, ForceDomePhysics, ForceDomePhysicsToken}
 import net.psforever.objects.zones.blockmap.SectorPopulation
 import net.psforever.objects.zones.interaction.{InteractsWithZone, ZoneInteraction, ZoneInteractionType}
 
@@ -79,7 +79,7 @@ class InteractWithForceDomeProtection
 
   def applyProtection(target: InteractsWithZone, dome: ForceDomePhysics): Unit = {
     protectedBy = Some(dome)
-    target.Actor ! Damageable.MakeInvulnerable
+    target.Actor ! Damageable.MakeInvulnerable(ForceDomePhysicsToken)
   }
 
   /**
@@ -91,6 +91,6 @@ class InteractWithForceDomeProtection
   def resetInteraction(target: InteractsWithZone): Unit = {
     protectSkipCounter = 5
     protectedBy = None
-    target.Actor ! Damageable.MakeVulnerable
+    target.Actor ! Damageable.MakeVulnerable(ForceDomePhysicsToken)
   }
 }

@@ -7,7 +7,7 @@ import akka.actor.typed.scaladsl.{ActorContext, Behaviors}
 import net.psforever.actors.commands.NtuCommand
 import net.psforever.actors.zone.{BuildingActor, BuildingControlDetails, ZoneActor}
 import net.psforever.objects.serverobject.damage.Damageable
-import net.psforever.objects.serverobject.dome.ForceDomePhysics
+import net.psforever.objects.serverobject.dome.{ForceDomePhysics, ForceDomePhysicsToken}
 import net.psforever.objects.serverobject.flag.module.VanuModuleNode
 import net.psforever.objects.serverobject.generator.{Generator, GeneratorControl}
 import net.psforever.objects.serverobject.resourcesilo.ResourceSiloControl
@@ -113,7 +113,7 @@ case object MajorFacilityLogic
         val multiplier: Float = calculateNtuDrainMultiplierFrom(details.building, domeOpt = Some(dome))
         building.NtuSource.foreach(_.Actor ! ResourceSiloControl.DrainMultiplier(multiplier))
         // The protection of the force dome marks the generator (and some other amenities) as being invulnerable
-        val msg = Damageable.Vulnerability(dome.Perimeter.nonEmpty)
+        val msg = Damageable.Vulnerability(dome.Perimeter.nonEmpty, ForceDomePhysicsToken)
         val applicable = dome.Definition.ApplyProtectionTo
         building
           .Amenities

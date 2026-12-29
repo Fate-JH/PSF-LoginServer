@@ -19,6 +19,8 @@ import scala.annotation.unused
   * All of these should be affected by the damage where applicable.
   */
 trait Damageable {
+  import Damageable._
+
   /**
     * Contextual access to the object being the target of this damage.
     * Needs declaration in lowest implementing code.
@@ -26,33 +28,37 @@ trait Damageable {
     */
   def DamageableObject: Damageable.Target
 
-  /** a local `canDamage` flag */
-  private var isVulnerable: Boolean = true
+  /** a local `canDamage` flag;
+   * enumerate it with tokens that describe what has applied specific protection */
+  private var invulnerabilityReasons: Set[VulnerabilityReason] = Set()
+
+  private val vulnerabilityBehavior: Receive = {
+    case msg @ MakeVulnerable(All) if canChangeVulnerability(msg) =>
+      invulnerabilityReasons = Set()
+
+    case msg @ MakeVulnerable(reason) if canChangeVulnerability(msg) =>
+      invulnerabilityReasons = invulnerabilityReasons.excl(reason)
+
+    case msg @ MakeInvulnerable(reason) if canChangeVulnerability(msg) =>
+      invulnerabilityReasons = invulnerabilityReasons.incl(reason)
+  }
 
   /** the official mixin hook;
     * `orElse` onto the "control" `Actor` `receive`; or,
     * cite the `originalTakesDamage` protocol during inheritance overrides */
-  val takesDamage: Receive = {
-    case Damageable.MakeVulnerable if canChangeVulnerability(Damageable.MakeVulnerable) =>
-      isVulnerable = true
-
-    case Damageable.MakeInvulnerable if canChangeVulnerability(Damageable.MakeInvulnerable) =>
-      isVulnerable = false
-
+  val takesDamage: Receive = vulnerabilityBehavior.orElse {
     case Vitality.Damage(damage_func) =>
       PerformDamageIfVulnerable(DamageableObject, damage_func)
   }
 
   /** a duplicate of the core implementation for the default mixin hook, for use in overriding */
-  final val originalTakesDamage: Receive = {
-    case Damageable.MakeVulnerable if canChangeVulnerability(Damageable.MakeVulnerable) =>
-      isVulnerable = true
-
-    case Damageable.MakeInvulnerable if canChangeVulnerability(Damageable.MakeInvulnerable) =>
-      isVulnerable = false
-
+  final val originalTakesDamage: Receive = vulnerabilityBehavior.orElse {
     case Vitality.Damage(damage_func) =>
       PerformDamageIfVulnerable(DamageableObject, damage_func)
+  }
+
+  def isVulnerableTo(reason: VulnerabilityReason): Boolean = {
+    !invulnerabilityReasons.contains(All) || !invulnerabilityReasons.contains(reason)
   }
 
   protected def canChangeVulnerability(@unused state: Damageable.PersonalVulnerability): Boolean = {
@@ -67,7 +73,7 @@ trait Damageable {
    * @param applyDamageTo the function that applies the damage to the target in a target-tailored fashion
    */
   def PerformDamageIfVulnerable(obj: Damageable.Target, applyDamageTo: ResolutionCalculations.Output): Unit = {
-    if (isVulnerable && obj.CanDamage) {
+    if (invulnerabilityReasons.isEmpty && obj.CanDamage) {
       PerformDamage(obj, applyDamageTo)
     }
   }
@@ -94,17 +100,23 @@ object Damageable {
    */
   final val LogChannel: String = "DamageResolution"
 
-  trait PersonalVulnerability
+  trait VulnerabilityReason
 
-  final case object MakeVulnerable extends PersonalVulnerability
+  trait PersonalVulnerability {
+    def Reason: VulnerabilityReason
+  }
 
-  final case object MakeInvulnerable extends PersonalVulnerability
+  final case object All extends VulnerabilityReason
 
-  def Vulnerability(state: Boolean): PersonalVulnerability = {
+  final case class MakeVulnerable(Reason: VulnerabilityReason) extends PersonalVulnerability
+
+  final case class MakeInvulnerable(Reason: VulnerabilityReason) extends PersonalVulnerability
+
+  def Vulnerability(state: Boolean, reason: VulnerabilityReason = All): PersonalVulnerability = {
     if (state) {
-      MakeInvulnerable
+      MakeInvulnerable(reason)
     } else {
-      MakeVulnerable
+      MakeVulnerable(reason)
     }
   }
 

@@ -17,7 +17,7 @@ import net.psforever.objects.serverobject.{PlanetSideServerObject, ServerObject}
 import net.psforever.objects.serverobject.affinity.FactionAffinity
 import net.psforever.objects.serverobject.containable.Containable
 import net.psforever.objects.serverobject.damage.Damageable
-import net.psforever.objects.serverobject.dome.ForceDomePhysics
+import net.psforever.objects.serverobject.dome.{ForceDomePhysics, ForceDomePhysicsToken}
 import net.psforever.objects.serverobject.doors.Door
 import net.psforever.objects.serverobject.flag.FlagInteractions
 import net.psforever.objects.serverobject.flag.base.{FlagCategory, OwnedFlag}
@@ -680,7 +680,7 @@ class GeneralLogic(val ops: GeneralOperations, implicit val context: ActorContex
         }
 
       case (Some(us: PlanetSideServerObject with Vitality with FactionAffinity), _, Some(field: ForceDomePhysics)) =>
-        us.Actor ! Damageable.MakeVulnerable
+        us.Actor ! Damageable.MakeVulnerable(ForceDomePhysicsToken)
         us.Actor ! Vitality.Damage(
           DamageInteraction(
             PlayerSource(player),

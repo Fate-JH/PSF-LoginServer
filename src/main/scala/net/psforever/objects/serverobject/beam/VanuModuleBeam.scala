@@ -3,6 +3,7 @@
 package net.psforever.objects.serverobject.beam
 
 import akka.actor.ActorContext
+import net.psforever.objects.serverobject.damage.Damageable
 import net.psforever.objects.serverobject.interior.Sidedness
 import net.psforever.objects.serverobject.terminals.ProximityTerminal
 import net.psforever.types.Vector3
@@ -12,6 +13,8 @@ class VanuModuleBeam(mDef: VanuModuleBeamDefinition) extends ProximityTerminal(m
 
   override def Definition: VanuModuleBeamDefinition = mDef
 }
+
+case object VanuModuleBeamToken extends Damageable.VulnerabilityReason
 
 object VanuModuleBeam {
   /**

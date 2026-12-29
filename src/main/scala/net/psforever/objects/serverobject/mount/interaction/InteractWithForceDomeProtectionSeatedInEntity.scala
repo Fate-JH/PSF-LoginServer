@@ -3,7 +3,7 @@ package net.psforever.objects.serverobject.mount.interaction
 
 import net.psforever.objects.avatar.interaction.InteractWithForceDomeProtection
 import net.psforever.objects.serverobject.damage.Damageable
-import net.psforever.objects.serverobject.dome.ForceDomePhysics
+import net.psforever.objects.serverobject.dome.{ForceDomePhysics, ForceDomePhysicsToken}
 import net.psforever.objects.serverobject.mount.Mountable
 import net.psforever.objects.zones.interaction.InteractsWithZone
 
@@ -19,7 +19,7 @@ extends InteractWithForceDomeProtection {
       .values
       .flatMap(_.occupants)
       .foreach { occupant =>
-        occupant.Actor ! Damageable.MakeInvulnerable
+        occupant.Actor ! Damageable.MakeInvulnerable(ForceDomePhysicsToken)
       }
   }
 
@@ -31,7 +31,7 @@ extends InteractWithForceDomeProtection {
       .values
       .flatMap(_.occupants)
       .foreach { occupant =>
-        occupant.Actor ! Damageable.MakeVulnerable
+        occupant.Actor ! Damageable.MakeVulnerable(ForceDomePhysicsToken)
       }
   }
 }
